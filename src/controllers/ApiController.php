@@ -92,10 +92,12 @@ class ApiController extends Controller
     private function _serializeNode(Node $node): array
     {
         /** @var Node[] $childNodes */
-        $childNodes = array_filter($node->getChildren()->status('enabled')->all(), fn($child) => $child instanceof Node && $child->isVisible());
+        // Stored children and the ones the node generates from a section, group or product type.
+        $childNodes = array_filter(FreeNav::getInstance()->getGeneratedNodes()->childrenOf($node), fn($child) => $child->isVisible());
 
         return [
             'id' => $node->id,
+            'generated' => $node->isGenerated,
             'title' => $node->title,
             'url' => $node->getUrl(),
             'nodeType' => $node->nodeType,

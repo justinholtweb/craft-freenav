@@ -98,6 +98,11 @@
                                 {{ node.getNodeType().label()|upper }}
                             </span>
 
+                            {% set generates = craft.freenav.describeGenerator(node) %}
+                            {% if generates %}
+                                <span class="freenav-node-generator" title="{{ 'Generated children aren’t stored, so they don’t show here.'|t('free-nav') }}">{{ generates }}</span>
+                            {% endif %}
+
                             <span class="freenav-node-actions">
                                 {% if canEditNodes %}
                                     <button class="freenav-node-edit btn small"

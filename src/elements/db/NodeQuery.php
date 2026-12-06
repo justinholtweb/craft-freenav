@@ -22,6 +22,8 @@ class NodeQuery extends ElementQuery
     public mixed $linkedElementId = null;
     public ?bool $visibleOnly = null;
 
+    public ?bool $withGenerated = null;
+
     public function menuId(mixed $value): static
     {
         $this->menuId = $value;
@@ -86,6 +88,7 @@ class NodeQuery extends ElementQuery
             'freenav_nodes.craftIcon',
             'freenav_nodes.badge',
             'freenav_nodes.visibilityRules',
+            'freenav_nodes.generator',
             'freenav_nodes.deletedWithMenu',
         ]);
 
@@ -139,6 +142,41 @@ class NodeQuery extends ElementQuery
     protected function afterPrepare(): bool
     {
         return parent::afterPrepare();
+    }
+
+    /**
+     * Adds the children that nodes generate from a section, category group or product type
+     * ({@see GeneratedNodes}) after the nodes that list them. Only for a query of whole menus: one
+     * narrowed by level, ID, structure position, limit or offset returns its stored nodes alone.
+     * `craft.freenav.nodes()` sets it.
+     */
+    public function withGenerated(?bool $value = true): static
+    {
+        $this->withGenerated = $value;
+
+        return $this;
+    }
+
+    public function afterPopulate(array $elements): array
+    {
+        $elements = parent::afterPopulate($elements);
+
+        if ($this->withGenerated && !$this->asArray && !$this->_isNarrowed()) {
+            $elements = FreeNav::getInstance()->getGeneratedNodes()->expand(array_filter($elements, fn($element) => $element instanceof Node));
+        }
+
+        return $elements;
+    }
+
+    private function _isNarrowed(): bool
+    {
+        return $this->level !== null
+            || $this->id !== null
+            || $this->hasDescendants !== null
+            || $this->ancestorOf !== null
+            || $this->descendantOf !== null
+            || $this->limit
+            || $this->offset;
     }
 
     /**

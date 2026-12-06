@@ -6,6 +6,7 @@ use justinholt\freenav\elements\db\NodeQuery;
 use justinholt\freenav\elements\Node;
 use justinholt\freenav\FreeNav;
 use justinholt\freenav\models\Menu;
+use justinholt\freenav\services\GeneratedNodes;
 use Twig\Markup;
 
 class FreeNavVariable
@@ -15,9 +16,18 @@ class FreeNavVariable
         return FreeNav::getInstance()->getRenderer()->render($handle, $options);
     }
 
+    /**
+     * What a node lists as generated children, in words, or null. For the control panel's tree.
+     */
+    public function describeGenerator(Node $node): ?string
+    {
+        return GeneratedNodes::describe($node);
+    }
+
     public function nodes(string $handle, array $criteria = []): NodeQuery
     {
-        return FreeNav::getInstance()->getNodes()->getNodesByMenuHandle($handle, $criteria);
+        // Templates get generated children with the stored nodes; `.withGenerated(false)` leaves them out.
+        return FreeNav::getInstance()->getNodes()->getNodesByMenuHandle($handle, $criteria)->withGenerated();
     }
 
     public function tree(string $handle, array $criteria = []): array

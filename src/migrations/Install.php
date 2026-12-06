@@ -89,6 +89,7 @@ class Install extends Migration
             'craftIcon' => $this->string(100),
             'badge' => $this->string(100),
             'visibilityRules' => $this->text(),
+            'generator' => $this->text(),
             'deletedWithMenu' => $this->boolean(),
             'dateCreated' => $this->dateTime()->notNull(),
             'dateUpdated' => $this->dateTime()->notNull(),

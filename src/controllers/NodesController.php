@@ -12,9 +12,11 @@ use justinholt\freenav\elements\Node;
 use justinholt\freenav\enums\NodeType;
 use justinholt\freenav\fieldlayoutelements\CraftIconField;
 use justinholt\freenav\fieldlayoutelements\CustomAttributesField;
+use justinholt\freenav\fieldlayoutelements\GeneratorField;
 use justinholt\freenav\fieldlayoutelements\VisibilityRulesField;
 use justinholt\freenav\FreeNav;
 use justinholt\freenav\models\Menu;
+use justinholt\freenav\services\GeneratedNodes;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
@@ -206,6 +208,14 @@ class NodesController extends Controller
             $node->setVisibilityRulesFromPost($visibilityRules);
         }
 
+        // The panel posts the Generated Children fields; an API client may send the stored JSON.
+        $generator = $request->getBodyParam('generator');
+        if (is_array($generator)) {
+            $node->generator = GeneratedNodes::configFromPost($generator);
+        } elseif (is_string($generator)) {
+            $node->generator = $generator === '' ? null : GeneratedNodes::normalizeConfig(Json::decodeIfJson($generator));
+        }
+
         if (!Craft::$app->getElements()->saveElement($node)) {
             $errors = $node->getFirstErrors();
 
@@ -297,7 +307,7 @@ class NodesController extends Controller
         $layout = $node->getFieldLayout() ?? new FieldLayout(['type' => Node::class]);
         $html = '';
 
-        foreach ([new CraftIconField(), new CustomAttributesField(), new VisibilityRulesField()] as $field) {
+        foreach ([new CraftIconField(), new CustomAttributesField(), new VisibilityRulesField(), new GeneratorField()] as $field) {
             $field->setLayout($layout);
             $html .= $field->formHtml($node);
         }

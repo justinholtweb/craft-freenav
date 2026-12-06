@@ -22,7 +22,7 @@ use yii\base\Component;
  */
 class MenuTransfer extends Component
 {
-    public const FORMAT_VERSION = '1.3.0';
+    public const FORMAT_VERSION = '1.4.0';
 
     /** Deeper than any real menu; stops a hand-edited file recursing without end. */
     private const MAX_DEPTH = 32;
@@ -227,6 +227,7 @@ class MenuTransfer extends Component
             'craftIcon' => $node->craftIcon,
             'badge' => $node->badge,
             'visibilityRules' => $node->getVisibilityRulesArray(),
+            'generator' => $node->getGeneratorConfig(),
             'data' => $node->getDataArray(),
             'enabled' => $node->enabled,
             'level' => $node->level,
@@ -282,6 +283,7 @@ class MenuTransfer extends Component
             $node->customAttributes = Node::safeCustomAttributes($this->_array($item['customAttributes'] ?? null));
             $node->data = $this->_array($item['data'] ?? null);
             $node->visibilityRules = $this->_array($item['visibilityRules'] ?? null);
+            $node->generator = GeneratedNodes::normalizeConfig($item['generator'] ?? null);
             $node->newWindow = (bool)($item['newWindow'] ?? false);
             $node->icon = $this->_string($item['icon'] ?? null);
             $node->craftIcon = $this->_string($item['craftIcon'] ?? null);
@@ -314,6 +316,13 @@ class MenuTransfer extends Component
                     'title' => $node->title,
                     'error' => $node->getFirstError('customUrl') ?? $node->getFirstError('urlSuffix') ?? $node->getFirstError('craftIcon'),
                 ]);
+            }
+
+            // A source that isn't here (yet) shouldn't stop the import: the node keeps its other
+            // settings and lists nothing.
+            if ($node->generator !== null && ($error = GeneratedNodes::configError($node->generator)) !== null) {
+                $result->warnings[] = Craft::t('free-nav', 'Node {path} (“{title}”) won’t list generated children: {error}', ['path' => $label, 'title' => $node->title, 'error' => $error]);
+                $node->generator = null;
             }
 
             $children = isset($item['children']) && is_array($item['children'])

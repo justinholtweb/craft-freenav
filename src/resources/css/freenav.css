@@ -272,3 +272,13 @@
     font-weight: 500;
     color: var(--medium-text-color);
 }
+
+.freenav-node-generator {
+    margin-left: 8px;
+    font-size: 11px;
+    color: var(--light-text-color, #606d7b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 40%;
+}

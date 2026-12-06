@@ -43,6 +43,7 @@ FreeNav provides everything you need to manage navigation in Craft CMS, for free
 - **Project Config** — Menu definitions stored in Project Config for environment portability
 - **Permissions** — Granular user permissions (manage menus, edit nodes, delete nodes — per-menu)
 - **Element Syncing** — Node titles and URLs auto-update when linked entries/categories change
+- **Generated Children** — A node can list a section's entries, a category group or a Commerce product type as its children, kept up to date without being stored
 - **Menu Field Type** — Drop a menu selector into any entry type
 - **Extensible** — Event hooks for custom node types, visibility rules, active state overrides, and render modification
 
@@ -234,6 +235,15 @@ All methods are accessed via `craft.freenav`:
 | `cacheDuration` | `int` | `3600` | Cache TTL in seconds |
 | `aria` | `bool` | `true` | Enable automatic ARIA attributes |
 | `visibilityCheck` | `bool` | `true` | Apply conditional visibility rules |
+| `descriptionField` | `string` | `null` | `mega` preset: the handle of a text field to print under column headings and links |
+| `imageField` | `string` | `null` | `mega` preset: the handle of an Assets field to print as an image beside them |
+| `imageTransform` | `string\|array` | `null` | `mega` preset: the transform for that image |
+
+The `mega` preset reads `descriptionField` and `imageField` from the node's own custom fields, falling back to its linked element's field of the same handle, so entry, category and product nodes (generated ones included) can show their element's description or image:
+
+```twig
+{{ craft.freenav.render('mainMenu', { preset: 'mega', descriptionField: 'summary', imageField: 'thumbnail', imageTransform: 'thumb' }) }}
+```
 
 ---
 
@@ -275,6 +285,25 @@ Each `Node` element provides:
 | `getParent()` / `getChildren()` | | Craft's structure methods — node hierarchy lives in the menu's structure |
 | `getCustomAttributesArray()` | `array` | Custom `[{key, value}]` attributes |
 | `getMenu()` | `Menu` | Parent menu model |
+| `isGenerated` | `bool` | Generated from its parent's source rather than stored (no ID) — see [Generated Children](#generated-children) |
+| `getGeneratorConfig()` | `?array` | What the node lists as generated children, if anything |
+| `getMenuFieldValue(handle)` | `mixed` | A custom field's value: the node's own, or its linked element's field of the same handle |
+
+---
+
+## Generated Children
+
+A node can list items as its children instead of you adding them one by one, so a menu of product categories, projects or news keeps up with its source. In the node's edit panel, **Generated Children** takes:
+
+- **Source** — a Channel or Structure section, a category group, or (with Craft Commerce) a product type.
+- **Under Entry** — Structure sections only: list the descendants of this entry instead of the whole section.
+- **Levels** — how deep to go (blank for all). Channels and product types are always one level.
+- **Limit** — the most items under each item (blank for no limit).
+- **Position** — after or before the children added to the node by hand.
+
+The children are built each time the menu is read and never stored, so they follow their source as items are added, moved, disabled or deleted: only live items on the current site are listed, and an item that isn't live is left out with its descendants. The builder shows what each node lists.
+
+Generated children are `Node`s of the matching type (entry, category or product), linked to their element, with `isGenerated` set and no ID. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()` (when the query isn't narrowed by level, ID, limit or offset; `.withGenerated(false)` leaves them out), `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`children`, `isGenerated`). The parent node's visibility rules apply to them, `maxLevel` cuts them off like any other node, and a cached menu is cleared when an item in the source is saved.
 
 ---
 
@@ -396,7 +425,7 @@ Go to **FreeNav > Menus > [menu] > Build**, click the menu button next to "Add n
 ### Import
 Go to **FreeNav > Settings**, choose the file under **Import from JSON**, and click **Import**. If a menu with the file's handle already exists, the import becomes a copy beside it (`mainMenu_imported`, "Main Menu (Imported)") — the existing menu is never touched.
 
-Element-linked nodes are exported with their element's UID, so they find the same entry, category, asset or product in another environment. A link whose element doesn't exist there imports as a node with no link, and the import tells you which.
+Element-linked nodes are exported with their element's UID, so they find the same entry, category, asset or product in another environment. A link whose element doesn't exist there imports as a node with no link, and the import tells you which. A node's Generated Children settings travel too, by the source's UID; a source that doesn't exist where you import leaves the node listing nothing, with a warning.
 
 An import is all-or-nothing. Every node is checked first — custom URLs through the same rule the node editor uses, so `javascript:` links and environment variables that don't resolve to an `http(s)` address are refused — along with the menu's node and level limits. If anything fails, nothing is created or changed.
 
@@ -428,7 +457,7 @@ Every failure exits non-zero and changes nothing, so a deploy script can stop on
 ### Format
 ```json
 {
-    "freeNav": "1.3.0",
+    "freeNav": "1.4.0",
     "menu": {
         "name": "Main Menu",
         "handle": "mainMenu",

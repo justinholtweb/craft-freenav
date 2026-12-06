@@ -357,7 +357,7 @@ check('multi-group rules: a guest matches “is guests or editors”, not “is 
 check('export and import carry the icon', function() use ($plugin, $menu) {
     $export = $plugin->getMenuTransfer()->exportMenu($menu);
 
-    return ($export['freeNav'] === '1.3.0' && ($export['nodes'][0]['craftIcon'] ?? null) !== null) ?: json_encode($export['nodes'][0] ?? null);
+    return ($export['freeNav'] === justinholt\freenav\services\MenuTransfer::FORMAT_VERSION && ($export['nodes'][0]['craftIcon'] ?? null) !== null) ?: json_encode($export['nodes'][0] ?? null);
 });
 
 check('every preset prints the node’s custom attributes once, escaped, and never an unsafe one', function() use ($plugin, $menu, $fresh) {
@@ -484,7 +484,10 @@ check('each top-level entry becomes a menu, its descendants nodes with nesting, 
         return $out;
     }
 
-    if (!str_contains($out, "natjecaji$run: created") || $tree("natjecaji$run") !== ['Javni natječaji|custom|https://example.com/natjecaji||']) {
+    // Camel-cased like the importer does it: the run ID may start with a letter or a digit.
+    $natjecaji = justinholt\freenav\services\SectionImporter::handleFromText("natječaji-$run", Craft::$app->getSites()->getPrimarySite()->language, '');
+
+    if ($natjecaji === '' || !str_starts_with($natjecaji, 'natjecaji') || !str_contains($out, "$natjecaji: created") || $tree($natjecaji) !== ['Javni natječaji|custom|https://example.com/natjecaji||']) {
         return "the non-ASCII slug didn’t become an ASCII handle:\n$out";
     }
 

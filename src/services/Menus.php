@@ -420,6 +420,7 @@ class Menus extends Component
             $newNode->craftIcon = $node->craftIcon;
             $newNode->badge = $node->badge;
             $newNode->visibilityRules = $node->visibilityRules;
+            $newNode->generator = $node->generator;
             $newNode->enabled = $node->enabled;
 
             if (!Craft::$app->getElements()->saveElement($newNode)) {

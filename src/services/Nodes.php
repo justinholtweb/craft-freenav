@@ -184,6 +184,7 @@ class Nodes extends Component
             $node->craftIcon = $nodeData['craftIcon'] ?? null;
             $node->badge = $nodeData['badge'] ?? null;
             $node->visibilityRules = $nodeData['visibilityRules'] ?? null;
+            $node->generator = $nodeData['generator'] ?? null;
             $node->enabled = $nodeData['enabled'] ?? true;
 
             // Set site. Nodes can only be saved to sites the menu is enabled for, so

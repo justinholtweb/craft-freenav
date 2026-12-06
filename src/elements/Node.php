@@ -7,6 +7,7 @@ use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\elements\actions\Delete;
 use craft\elements\actions\SetStatus;
+use craft\elements\db\ElementQueryInterface;
 use craft\elements\Entry;
 use craft\helpers\App;
 use craft\helpers\ArrayHelper;
@@ -25,6 +26,7 @@ use justinholt\freenav\gql\interfaces\NodeInterface;
 use justinholt\freenav\models\Menu;
 use justinholt\freenav\models\VisibilityRule;
 use justinholt\freenav\records\NodeRecord;
+use justinholt\freenav\services\GeneratedNodes;
 use Twig\Markup;
 use yii\base\InvalidConfigException;
 
@@ -45,6 +47,15 @@ class Node extends Element
     public ?string $craftIcon = null;
     public ?string $badge = null;
     public array|string|null $visibilityRules = null;
+
+    /**
+     * What the node lists as generated children, if anything: `{source, entry, depth, limit,
+     * position}`, see {@see GeneratedNodes}.
+     */
+    public array|string|null $generator = null;
+
+    /** Whether the node was generated from its parent's source rather than stored. */
+    public bool $isGenerated = false;
     public ?bool $deletedWithMenu = null;
     public mixed $content = null;
 
@@ -308,6 +319,58 @@ class Node extends Element
         }
 
         return $next;
+    }
+
+    /**
+     * Sets the linked element without a lookup, for nodes built from an element already loaded.
+     */
+    public function setLinkedElement(?ElementInterface $element): void
+    {
+        $this->_linkedElement = $element;
+        $this->_linkedElementLoaded = true;
+    }
+
+    /**
+     * The node's generator settings, or null when it doesn't list anything.
+     */
+    public function getGeneratorConfig(): ?array
+    {
+        $config = is_string($this->generator) ? Json::decodeIfJson($this->generator) : $this->generator;
+
+        return GeneratedNodes::normalizeConfig($config);
+    }
+
+    /**
+     * A custom field's value for templates: the node's own when its menu's layout has the field
+     * and it isn't empty, otherwise the linked element's field of the same handle (generated
+     * children have no values of their own). Null when neither has the field.
+     */
+    public function getMenuFieldValue(string $handle): mixed
+    {
+        $value = $this->getFieldLayout()?->getFieldByHandle($handle) !== null ? $this->getFieldValue($handle) : null;
+
+        if (!self::_isEmptyFieldValue($value)) {
+            return $value;
+        }
+
+        $element = $this->getLinkedElement();
+
+        if ($element !== null && $element->getFieldLayout()?->getFieldByHandle($handle) !== null) {
+            return $element->getFieldValue($handle);
+        }
+
+        return $value;
+    }
+
+    private static function _isEmptyFieldValue(mixed $value): bool
+    {
+        return match (true) {
+            $value === null, $value === '', $value === [] => true,
+            $value instanceof ElementQueryInterface => !$value->exists(),
+            $value instanceof \Countable => count($value) === 0,
+            $value instanceof \Stringable => trim((string)$value) === '',
+            default => false,
+        };
     }
 
     public function isActive(): bool
@@ -762,6 +825,8 @@ class Node extends Element
         $record->craftIcon = $this->craftIcon ?: null;
         $record->badge = $this->badge;
         $record->visibilityRules = is_array($this->visibilityRules) ? Json::encode($this->visibilityRules) : $this->visibilityRules;
+        $config = $this->getGeneratorConfig();
+        $record->generator = $config !== null ? Json::encode($config) : null;
         $record->deletedWithMenu = $this->deletedWithMenu;
 
         $record->save(false);
@@ -824,6 +889,13 @@ class Node extends Element
                 $this->addError($attribute, Craft::t('free-nav', '“{icon}” isn’t one of Craft’s free icons.', ['icon' => $this->craftIcon]));
             }
         }, 'skipOnEmpty' => true];
+        $rules[] = [['generator'], function(string $attribute) {
+            $error = GeneratedNodes::configError($this->generator);
+
+            if ($error !== null) {
+                $this->addError($attribute, $error);
+            }
+        }];
         $rules[] = [['visibilityRules'], function(string $attribute) {
             $rules = is_string($this->visibilityRules) ? Json::decodeIfJson($this->visibilityRules) : $this->visibilityRules;
 

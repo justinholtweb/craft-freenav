@@ -19,6 +19,7 @@ use craft\db\ActiveRecord;
  * @property string|null $craftIcon
  * @property string|null $badge
  * @property string|null $visibilityRules
+ * @property string|null $generator
  * @property bool|null $deletedWithMenu
  * @property string $uid
  */

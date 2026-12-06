@@ -21,45 +21,52 @@ class NodeHelper
         $byId = [];
         $rootIds = [];
         $childIds = [];
-        $stack = []; // [id, level]
-        $skipBelowLevel = null;
+        $stack = []; // [key, node]
 
         foreach ($nodes as $node) {
-            $level = $node->level ?? 1;
+            $level = (int)($node->level ?? 1);
 
-            // Inside a pruned subtree?
-            if ($skipBelowLevel !== null) {
-                if ($level > $skipBelowLevel) {
-                    continue;
-                }
-                $skipBelowLevel = null;
-            }
-
-            while (!empty($stack) && $stack[count($stack) - 1][1] >= $level) {
+            while (!empty($stack) && !self::_isInside($node, $stack[count($stack) - 1][1])) {
                 array_pop($stack);
             }
 
-            $parentLevel = !empty($stack) ? $stack[count($stack) - 1][1] : 0;
+            $parentLevel = !empty($stack) ? (int)($stack[count($stack) - 1][1]->level ?? 1) : 0;
 
-            // The node's parent isn't in $nodes (filtered out by status or a visibility
-            // rule), so drop the node and its descendants rather than promoting them
-            if ($level > $parentLevel + 1) {
-                $skipBelowLevel = $level;
+            // The node's parent isn't in $nodes (filtered out by status or a visibility rule),
+            // so it's dropped, and its descendants with it, rather than promoted.
+            if ($level !== $parentLevel + 1) {
                 continue;
             }
 
-            $byId[$node->id] = $node;
+            // Keyed by object, not ID: generated children have no ID.
+            $key = spl_object_id($node);
+            $byId[$key] = $node;
 
             if (!empty($stack)) {
-                $childIds[$stack[count($stack) - 1][0]][] = $node->id;
+                $childIds[$stack[count($stack) - 1][0]][] = $key;
             } else {
-                $rootIds[] = $node->id;
+                $rootIds[] = $key;
             }
 
-            $stack[] = [$node->id, $level];
+            $stack[] = [$key, $node];
         }
 
         return self::_assemble($rootIds, $byId, $childIds);
+    }
+
+    /**
+     * Whether `$node` sits inside `$ancestor`'s subtree. Stored nodes answer by their structure
+     * position: going by level alone, the children of a filtered-out node would look like the
+     * children of the sibling before it. Generated nodes have no position, and follow their
+     * parent directly, so level is enough for them.
+     */
+    private static function _isInside(object $node, object $ancestor): bool
+    {
+        if (isset($node->lft, $node->rgt, $ancestor->lft, $ancestor->rgt)) {
+            return $node->lft > $ancestor->lft && $node->rgt < $ancestor->rgt;
+        }
+
+        return (int)($ancestor->level ?? 1) < (int)($node->level ?? 1);
     }
 
     private static function _assemble(array $ids, array $byId, array $childIds): array

@@ -58,8 +58,23 @@ class Renderer extends Component
         // Get preset
         $preset = Preset::tryFrom($options['preset'] ?? 'default') ?? Preset::Default;
 
-        // Build the HTML
-        [$html, $changesAt] = $this->_renderMenu($handle, $preset, $options);
+        // Build the HTML, collecting the cache tags of every element it reads (linked elements and
+        // the items generated children list), the way Craft's `{% cache %}` tag does.
+        $elementsService = Craft::$app->getElements();
+        $elementDependency = null;
+        $collectedDuration = null;
+
+        if ($options['cache']) {
+            $elementsService->startCollectingCacheInfo();
+        }
+
+        try {
+            [$html, $changesAt] = $this->_renderMenu($handle, $preset, $options);
+        } finally {
+            if ($options['cache']) {
+                [$elementDependency, $collectedDuration] = $elementsService->stopCollectingCacheInfo();
+            }
+        }
 
         // Store in cache, but not past the moment a linked entry goes live or expires: nothing
         // is saved then, so nothing would clear it.
@@ -71,6 +86,10 @@ class Renderer extends Component
                 $duration = $duration > 0 ? min($duration, $untilChange) : $untilChange;
             }
 
+            if (is_int($collectedDuration) && $collectedDuration > 0) {
+                $duration = $duration > 0 ? min($duration, $collectedDuration) : $collectedDuration;
+            }
+
             $siteId = (string)Craft::$app->getSites()->getCurrentSite()->id;
             $cacheKey = $this->_cacheKey($options);
             FreeNav::getInstance()->getMenuCache()->set(
@@ -79,6 +98,7 @@ class Renderer extends Component
                 $cacheKey,
                 $html,
                 $duration,
+                $elementDependency,
             );
         }
 
@@ -131,17 +151,20 @@ class Renderer extends Component
             }
         }
 
-        $nodes = $query->all();
+        // Generated children follow their node unless the criteria pick out part of the menu.
+        $nodes = array_intersect_key($criteria, array_flip(['level', 'limit', 'offset', 'id', 'descendantOf', 'ancestorOf'])) === []
+            ? FreeNav::getInstance()->getGeneratedNodes()->expand($query->all())
+            : $query->all();
 
         return NodeHelper::buildTree($nodes);
     }
 
     public function getActiveNode(string $handle): ?Node
     {
-        $nodes = Node::find()
+        $nodes = FreeNav::getInstance()->getGeneratedNodes()->expand(Node::find()
             ->menuHandle($handle)
             ->status('enabled')
-            ->all();
+            ->all());
 
         foreach ($nodes as $node) {
             if ($node->isCurrent()) {
@@ -173,7 +196,7 @@ class Renderer extends Component
             $query->level('<= ' . $options['maxLevel']);
         }
 
-        $nodes = $query->all();
+        $nodes = FreeNav::getInstance()->getGeneratedNodes()->expand($query->all(), ($options['maxLevel'] ?? null) ? (int)$options['maxLevel'] : null);
         $changesAt = null;
 
         foreach ($nodes as $node) {
