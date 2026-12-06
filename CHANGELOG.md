@@ -1,5 +1,20 @@
 # Changelog
 
+## 6.0.0-beta.5 - 2026-12-06
+
+### Added
+
+- **Generated children.** A node can list a section's entries as its children: every live entry of a Channel or Structure section, or the descendants of one entry, to a depth, with a limit per parent, after or before the node's own children. They're built when the menu is read and never stored, so they follow the section as entries are added, moved, disabled or deleted, and a cached menu clears when an entry in the section is saved. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()`, `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`isGenerated`). New menus get the **Generated Children** field in their Node Fields layout; add it to existing menus' layouts in their settings. ([#3](https://github.com/justinholtweb/craft-freenav/issues/3))
+- **Export files carry custom field values** and the menu's Node Fields layout (format 1.4.0). Relation fields travel as the related elements' UIDs. An import that creates a menu uses the file's layout, keeping only fields that exist and a safe set of layout elements. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- The Node Fields layout's conditions offer Craft's **Level** and **Has Descendants** rules, so a field can show on top-level nodes only. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- The `mega` preset takes `descriptionField`, `imageField` and `imageTransform`: the handles of a text field and an Assets field to print with column headings and links, falling back to the linked element's field of the same handle. `node.getMenuFieldValue(handle)` does the same lookup in templates. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- A Pest feature suite installs FreeNav on in-memory SQLite (Craft's `PluginTestCase`) and covers its install migration, node queries, rendering, export and the features above.
+
+### Fixed
+
+- `craft.freenav.tree()` put the children of a disabled node (or one hidden by a visibility rule) under the sibling before it, when that sibling was at the hidden node's level. They're now left out with it.
+- Duplicating a menu didn't copy its nodes' custom field values.
+
 ## 6.0.0-beta.4 - 2026-12-06
 
 ### Fixed
@@ -84,6 +99,17 @@ FreeNav 6 is a native Craft 6 plugin: it runs on Laravel, with no dependency on 
 - Ships every 5.2.1 fix: the custom attribute allowlist (refused on save, dropped on import, skipped on render, in the REST API and in GraphQL), linked elements the editor must be able to view, and the URL suffix check. On a site whose front end runs a framework that executes other `data-*` attributes, treat menu editors as trusted.
 - The node editor only sets node settings. A crafted save request can't move a node into another menu or change its type or linked element.
 - A custom URL may name one environment variable or alias (`$PRIMARY_SITE_URL/about`, `@web/about`). Craft 6 expands `${VAR}` anywhere in a string, which would have let a URL carry a secret in its query string, so nested variables are refused.
+
+## 5.4.0 - 2026-12-06
+
+### Added
+
+- **Generated children.** A node can list a section's entries, a category group or a Commerce product type as its children: every live item, or the descendants of one entry in a Structure section, to a depth, with a limit per parent, after or before the node's own children. Set it under **Generated Children** in the node's edit panel. They're built when the menu is read and never stored, so they follow their source as items are added, moved, disabled or deleted, and a cached menu clears when an item in the source is saved. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()`, `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`isGenerated`). Export files (format 1.4.0) carry the setting. ([#3](https://github.com/justinholtweb/craft-freenav/issues/3))
+- The `mega` preset takes `descriptionField`, `imageField` and `imageTransform`: the handles of a text field and an Assets field to print with column headings and links, read from the node's linked element. `node.getMenuFieldValue(handle)` does the same lookup in templates.
+
+### Fixed
+
+- `craft.freenav.tree()` put the children of a disabled node (or one hidden by a visibility rule) under the sibling before it, when that sibling was at the hidden node's level. They're now left out with it.
 
 ## 5.3.1 - 2026-12-06
 
