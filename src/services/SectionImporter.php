@@ -89,6 +89,14 @@ class SectionImporter extends Component
             $menus[] = $this->_menu($current->title, self::handleFor($current), self::tree($children));
         }
 
+        // A one-level section (a flat list) would become one empty menu per entry, which is
+        // never what was meant.
+        if ($menus !== [] && !array_filter($menus, fn(array $menu) => $menu['data']['nodes'] !== [])) {
+            throw new InvalidArgumentException(Craft::t('free-nav', 'None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass a menu handle.', [
+                'section' => $section->name,
+            ]));
+        }
+
         return $menus;
     }
 
@@ -221,7 +229,21 @@ class SectionImporter extends Component
 
     public static function handleFor(Entry $entry): string
     {
-        $handle = StringHelper::toCamelCase((string)($entry->slug ?: $entry->title));
+        return self::handleFromText((string)($entry->slug ?: $entry->title), $entry->getSite()->language, 'menu' . $entry->id);
+    }
+
+    /**
+     * A menu handle from a slug or title. Slugs keep letters such as `č` (natječaji), which a
+     * handle can't have, so they're transliterated in the site's language first.
+     */
+    public static function handleFromText(string $text, string $language, string $fallback): string
+    {
+        $handle = StringHelper::toCamelCase(StringHelper::toAscii($text, $language));
+        $handle = (string)preg_replace('/[^a-zA-Z0-9_]/', '', $handle);
+
+        if ($handle === '') {
+            return $fallback;
+        }
 
         return preg_match('/^[a-zA-Z]/', $handle) ? $handle : 'menu' . ucfirst($handle);
     }

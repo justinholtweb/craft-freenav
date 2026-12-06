@@ -404,19 +404,45 @@ $entryType->setFieldLayout($layout);
 Craft::$app->getEntries()->saveEntryType($entryType) or exit("entry type: " . json_encode($entryType->getErrors()) . "\n");
 $cleanup['entryTypes'][] = $entryType->id;
 
+// Top-level entries are a title-only type, as in a section built as menus: the importer must
+// treat the missing link field as no link rather than throw.
+$menuType = new EntryType(['name' => "Menu $run", 'handle' => "fnMenu$run"]);
+$menuLayout = new FieldLayout(['type' => Entry::class]);
+$menuLayout->setTabs([new FieldLayoutTab(['name' => 'Content', 'layout' => $menuLayout, 'elements' => [new EntryTitleField()]])]);
+$menuType->setFieldLayout($menuLayout);
+Craft::$app->getEntries()->saveEntryType($menuType) or exit("menu entry type: " . json_encode($menuType->getErrors()) . "\n");
+$cleanup['entryTypes'][] = $menuType->id;
+
 $section = new Section([
     'name' => "Menus $run",
     'handle' => "fnMenus$run",
     'type' => Section::TYPE_STRUCTURE,
     'siteSettings' => [new Section_SiteSettings(['siteId' => $primary->id, 'enabledByDefault' => true, 'hasUrls' => true, 'uriFormat' => "fn-$run/{slug}", 'template' => 'index'])],
 ]);
-$section->setEntryTypes([$entryType]);
+$section->setEntryTypes([$entryType, $menuType]);
 Craft::$app->getEntries()->saveSection($section) or exit("section: " . json_encode($section->getErrors()) . "\n");
 $cleanup['sections'][] = $section->id;
 Craft::$app->getProjectConfig()->saveModifiedConfigData();
 
-$makeEntry = static function(string $title, ?array $linkValue, ?Entry $parent = null, bool $enabled = true) use ($section, $entryType, $link, $primary): Entry {
-    $entry = new Entry(['sectionId' => $section->id, 'typeId' => $entryType->id, 'siteId' => $primary->id, 'title' => $title, 'enabled' => $enabled]);
+// A one-level structure (a flat list), for the importer’s refusal to make empty menus.
+$flat = new Section([
+    'name' => "Flat $run",
+    'handle' => "fnFlat$run",
+    'type' => Section::TYPE_STRUCTURE,
+    'siteSettings' => [new Section_SiteSettings(['siteId' => $primary->id, 'enabledByDefault' => true, 'hasUrls' => false])],
+]);
+$flat->setEntryTypes([$entryType]);
+Craft::$app->getEntries()->saveSection($flat) or exit("flat section: " . json_encode($flat->getErrors()) . "\n");
+$cleanup['sections'][] = $flat->id;
+Craft::$app->getProjectConfig()->saveModifiedConfigData();
+
+foreach (['One', 'Two'] as $title) {
+    $entry = new Entry(['sectionId' => $flat->id, 'typeId' => $entryType->id, 'siteId' => $primary->id, 'title' => "$title $run"]);
+    Craft::$app->getElements()->saveElement($entry) or exit("flat entry: " . json_encode($entry->getErrors()) . "\n");
+}
+
+$makeEntry = static function(string $title, ?array $linkValue, ?Entry $parent = null, bool $enabled = true, ?string $slug = null) use ($section, $entryType, $menuType, $link, $primary): Entry {
+    $entry = new Entry(['sectionId' => $section->id, 'typeId' => ($parent ? $entryType : $menuType)->id, 'siteId' => $primary->id, 'title' => $title, 'enabled' => $enabled, 'slug' => $slug]);
     if ($linkValue !== null) {
         $entry->setFieldValue($link->handle, $linkValue);
     }
@@ -435,6 +461,7 @@ $makeEntry('External', ['type' => 'url', 'value' => 'https://example.com/', 'tar
 $makeEntry('Hidden', ['type' => 'url', 'value' => 'https://example.com/hidden'], $main, false);
 $makeEntry("Footer $run", null);
 $makeEntry('Mail', ['type' => 'email', 'value' => 'hi@example.com'], Entry::find()->title("Footer $run")->sectionId($section->id)->one());
+$makeEntry('Javni natječaji', ['type' => 'url', 'value' => 'https://example.com/natjecaji'], $makeEntry("Natječaji $run", null, slug: "natječaji-$run"));
 
 $tree = static function(string $handle): array {
     $menu = FreeNav::getInstance()->getMenus()->getMenuByHandle($handle);
@@ -455,6 +482,10 @@ check('each top-level entry becomes a menu, its descendants nodes with nesting, 
     [$code, $out] = $craft("free-nav/migrate/from-section --section={$section->handle} --link-field={$link->handle}");
     if ($code !== 0) {
         return $out;
+    }
+
+    if (!str_contains($out, "natjecaji$run: created") || $tree("natjecaji$run") !== ['Javni natječaji|custom|https://example.com/natjecaji||']) {
+        return "the non-ASCII slug didn’t become an ASCII handle:\n$out";
     }
 
     $main = $tree("main$run");
@@ -492,7 +523,7 @@ check('--menu puts the whole section in one menu; without --link-field entries l
     [$code, $out] = $craft("free-nav/migrate/from-section --section={$section->handle} --menu=whole$run");
     $whole = $tree("whole$run");
 
-    return ($code === 0 && count($whole) === 7 && str_starts_with($whole[0], "Main $run|entry|el") && str_starts_with($whole[1], '-About|entry|el'))
+    return ($code === 0 && count($whole) === 9 && str_starts_with($whole[0], "Main $run|entry|el") && str_starts_with($whole[1], '-About|entry|el'))
         ?: "$code " . json_encode($whole) . "\n$out";
 });
 
@@ -509,6 +540,81 @@ check('an unknown section, a channel section or a missing field fails with a rea
     }
 
     return true;
+});
+
+check('a one-level section is refused without --menu instead of becoming empty menus', function() use ($flat, $run) {
+    $importer = FreeNav::getInstance()->getSectionImporter();
+
+    try {
+        $importer->buildMenus($flat->handle);
+        return 'a flat section built empty menus';
+    } catch (yii\base\InvalidArgumentException $e) {
+        if (!str_contains($e->getMessage(), 'menu handle')) {
+            return $e->getMessage();
+        }
+    }
+
+    $menus = $importer->buildMenus($flat->handle, menuHandle: "flat$run");
+
+    return (count($menus) === 1 && count($menus[0]['data']['nodes']) === 2) ?: json_encode($menus);
+});
+
+echo "\nLinked elements that aren’t live\n";
+
+check('a node linked to a disabled, pending or expired entry is left out of the menu, cached or not', function() use ($plugin, $run, $about) {
+    $render = fn(bool $cache) => (string)$plugin->getRenderer()->render("main$run", ['cache' => $cache]);
+    $aboutUrl = $about->getUrl();
+    $plugin->getMenuCache()->invalidateAll();
+
+    if (!str_contains($render(true), "href=\"$aboutUrl#team\"")) {
+        return 'the live entry isn’t linked: ' . $render(false);
+    }
+
+    $set = function(array $attributes) use ($about) {
+        $entry = Entry::find()->id($about->id)->status(null)->one();
+        Craft::configure($entry, $attributes);
+        Craft::$app->getElements()->saveElement($entry) or exit('about: ' . json_encode($entry->getErrors()) . "\n");
+    };
+
+    $states = [
+        'disabled' => ['enabled' => false],
+        'pending' => ['enabled' => true, 'postDate' => new DateTime('+1 day'), 'expiryDate' => null],
+        'expired' => ['postDate' => new DateTime('-2 days'), 'expiryDate' => new DateTime('-1 day')],
+    ];
+
+    try {
+        foreach ($states as $state => $attributes) {
+            $set($attributes);
+
+            // The cached render from before must not survive the entry's save.
+            foreach ([true, false] as $cache) {
+                $html = $render($cache);
+                if (str_contains($html, 'Linked') || str_contains($html, $aboutUrl)) {
+                    return "$state, cache " . var_export($cache, true) . ": $html";
+                }
+            }
+        }
+
+        // Without the visibility check rules are skipped, but a dead link still isn't printed.
+        if (str_contains((string)$plugin->getRenderer()->render("main$run", ['cache' => false, 'visibilityCheck' => false]), 'Linked')) {
+            return 'visibilityCheck: false printed the expired link';
+        }
+
+        $set(['postDate' => new DateTime('+2 hours'), 'expiryDate' => null]);
+        $menu = $plugin->getMenus()->getMenuByHandle("main$run");
+        $linked = Node::find()->menuId($menu->id)->title('Linked')->one();
+        $change = $linked?->getLinkedElementStatusChangeDate();
+
+        if (!$change || abs($change->getTimestamp() - (time() + 7200)) > 120) {
+            return 'the pending entry’s post date isn’t reported: ' . var_export($change, true);
+        }
+    } finally {
+        $set(['enabled' => true, 'postDate' => new DateTime('-1 day'), 'expiryDate' => null]);
+    }
+
+    $plugin->getMenuCache()->invalidateAll();
+
+    return str_contains($render(false), "href=\"$aboutUrl#team\"") ?: 'live again but not linked';
 });
 
 echo "\n$passed passed, $failed failed\n";

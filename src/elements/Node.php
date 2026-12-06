@@ -7,11 +7,14 @@ use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\elements\actions\Delete;
 use craft\elements\actions\SetStatus;
+use craft\elements\Entry;
 use craft\helpers\App;
+use craft\helpers\ArrayHelper;
 use craft\helpers\Html;
 use craft\helpers\Json;
 use craft\helpers\Template;
 use craft\helpers\UrlHelper;
+use DateTime;
 use justinholt\freenav\elements\conditions\visibility\NodeVisibilityCondition;
 use justinholt\freenav\elements\db\NodeQuery;
 use justinholt\freenav\enums\NodeType as NodeTypeEnum;
@@ -264,6 +267,49 @@ class Node extends Element
         return $this->_linkedElement;
     }
 
+    /**
+     * Whether a visitor could follow the node's link: true for nodes that don't link to an element,
+     * otherwise whether the element exists on the node's site and is live there (not disabled, and
+     * for entries and products not pending or expired). `getElementById()` ignores status, so a
+     * disabled page would otherwise stay in the menu as a link to a 404.
+     */
+    public function isLinkedElementLive(): bool
+    {
+        if (!$this->getNodeType()->isElement()) {
+            return true;
+        }
+
+        $status = $this->getLinkedElement()?->getStatus();
+
+        return $status === Element::STATUS_ENABLED || $status === Entry::STATUS_LIVE;
+    }
+
+    /**
+     * When the linked element next goes live or expires on its own (a future post or expiry
+     * date), so a cached render doesn't outlive it.
+     */
+    public function getLinkedElementStatusChangeDate(): ?DateTime
+    {
+        if (!$this->getNodeType()->isElement()) {
+            return null;
+        }
+
+        $element = $this->getLinkedElement();
+        $now = new DateTime();
+        $next = null;
+
+        foreach (['postDate', 'expiryDate'] as $attribute) {
+            // Entries and Commerce products have these; other element types don't.
+            $date = $element && $element->canGetProperty($attribute) ? ArrayHelper::getValue($element, $attribute) : null;
+
+            if ($date instanceof DateTime && $date > $now && ($next === null || $date < $next)) {
+                $next = $date;
+            }
+        }
+
+        return $next;
+    }
+
     public function isActive(): bool
     {
         $request = Craft::$app->getRequest();
@@ -460,15 +506,17 @@ class Node extends Element
         return $attrs;
     }
 
+    /**
+     * Whether the node should be shown to the current visitor: its linked element (if it has one) is
+     * live, and every visibility rule passes.
+     */
     public function isVisible(): bool
     {
-        $rules = $this->getVisibilityRulesArray();
-
-        if (empty($rules)) {
-            return true;
+        if (!$this->isLinkedElementLive()) {
+            return false;
         }
 
-        foreach ($rules as $ruleData) {
+        foreach ($this->getVisibilityRulesArray() as $ruleData) {
             $rule = new VisibilityRule($ruleData);
             if (!$rule->evaluate()) {
                 return false;

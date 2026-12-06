@@ -114,4 +114,12 @@ final class SectionImporterTest extends TestCase
 
         self::assertSame('A1', $tree[0]['children'][0]['title']);
     }
+
+    public function testHandlesAreAscii(): void
+    {
+        self::assertSame('natjecaji', SectionImporter::handleFromText('natječaji', 'hr', 'menu1'));
+        self::assertSame('proracunGrada', SectionImporter::handleFromText('proračun-grada', 'hr', 'menu1'));
+        self::assertSame('menu2024Footer', SectionImporter::handleFromText('2024-footer', 'en', 'menu1'));
+        self::assertSame('menu7', SectionImporter::handleFromText('—', 'en', 'menu7'));
+    }
 }

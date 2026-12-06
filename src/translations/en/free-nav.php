@@ -188,5 +188,6 @@ return [
     'Couldn\'t move node.' => 'Couldn\'t move node.',
     'There is no section with the handle “{handle}”.' => 'There is no section with the handle “{handle}”.',
     '“{section}” isn’t a Structure section.' => '“{section}” isn’t a Structure section.',
+    'None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass a menu handle.' => 'None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass a menu handle.',
     'No entry type in “{section}” has a field with the handle “{handle}”.' => 'No entry type in “{section}” has a field with the handle “{handle}”.',
 ];

@@ -261,7 +261,8 @@ Each `Node` element provides:
 | `isActive()` | `bool` | Current page or has active descendant |
 | `isCurrent()` | `bool` | Exact URL match with current page |
 | `hasActiveDescendant()` | `bool` | Any child is current |
-| `isVisible()` | `bool` | Passes all visibility rules |
+| `isVisible()` | `bool` | Its linked element (if any) is live, and it passes all visibility rules |
+| `isLinkedElementLive()` | `bool` | Its linked element exists on the node's site and is live (not disabled, pending or expired); always `true` for custom, passive and site nodes |
 | `isElement()` | `bool` | Linked to a Craft element |
 | `isCustom()` | `bool` | Custom URL type |
 | `isPassive()` | `bool` | No-link/label type |
@@ -307,6 +308,8 @@ Disable visibility checks for a render call:
 {{ craft.freenav.render('mainMenu', { visibilityCheck: false }) }}
 ```
 
+A node linked to an entry, category, asset or product that isn't live on the current site (disabled, pending or expired, or missing from the site) is left out of rendered menus and the REST API, with its children, even with `visibilityCheck: false`: it would be a link to a 404. In templates of your own, `node.isVisible()` includes that check.
+
 ---
 
 ## Caching
@@ -317,6 +320,8 @@ Cache is **automatically invalidated** when:
 - A menu is saved or deleted
 - A node is saved, deleted, or reordered
 - A linked element's title, URL, or status changes
+
+A cached render also never outlives a linked entry's future post or expiry date, so an entry going live or expiring shows up without anything being saved.
 - Site settings change
 
 ### Configuration
@@ -464,6 +469,8 @@ php craft free-nav/migrate/from-section --section=pages --menu=pages
 - Craft's Link field, relation fields (Entries, Assets) and link plugins that offer `getElement()`/`getUrl()` all work.
 - Nesting and order follow the section's structure. Disabled entries become disabled nodes.
 - Entries are read from the primary site; pass `--site=<handle>` for another.
+- Menu handles come from the top-level entries' slugs, transliterated to ASCII (`natječaji` → `natjecaji`). A section whose top-level entries have no children (a flat list) is refused without `--menu`, rather than becoming one empty menu per entry.
+- Top-level entries don't need the link field: in a section built as menus, the menu entries are often a title-only entry type.
 - Each menu goes through the same import as a JSON file, so links are checked first and a menu that fails changes nothing. A menu whose handle already exists is skipped unless you pass `--replace`, which replaces its nodes. Creating menus needs `allowAdminChanges`.
 
 ---
