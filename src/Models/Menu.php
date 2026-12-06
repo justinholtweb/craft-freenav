@@ -19,6 +19,7 @@ use JustinHoltWeb\FreeNav\FieldLayoutElements\CraftIconField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\CssClassesField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\CustomAttributesField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\CustomUrlField;
+use JustinHoltWeb\FreeNav\FieldLayoutElements\GeneratorField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\IconField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\NewWindowField;
 use JustinHoltWeb\FreeNav\FieldLayoutElements\UrlSuffixField;
@@ -174,6 +175,7 @@ class Menu extends Model
             new BadgeField,
             new CustomAttributesField,
             new VisibilityRulesField,
+            new GeneratorField,
         ]);
         $layout->setTabs([$tab]);
 

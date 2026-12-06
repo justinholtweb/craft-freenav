@@ -13,6 +13,7 @@ use GraphQL\Type\Definition\Type;
 use JustinHoltWeb\FreeNav\Elements\Node;
 use JustinHoltWeb\FreeNav\Gql\Types\CustomAttributeType;
 use JustinHoltWeb\FreeNav\Gql\Types\Generators\NodeGenerator;
+use JustinHoltWeb\FreeNav\Services\GeneratedNodes;
 use Override;
 
 /**
@@ -165,6 +166,18 @@ class NodeInterface extends Structure
                     ],
                 ],
                 'resolve' => function (Node $source, array $arguments) {
+                    // Generated children (and the children of a node that generates them) come
+                    // from the section, not the structure.
+                    if ($source->isGenerated || $source->getGeneratorConfig() !== null) {
+                        $children = app(GeneratedNodes::class)->childrenOf($source);
+
+                        if (isset($arguments['level'])) {
+                            $children = array_values(array_filter($children, fn (Node $child) => (int) $child->level === (int) $arguments['level']));
+                        }
+
+                        return isset($arguments['limit']) ? array_slice($children, 0, max(0, (int) $arguments['limit'])) : $children;
+                    }
+
                     $query = Node::find()->descendantOf($source)->descendantDist(1)->siteId($source->siteId);
 
                     if (isset($arguments['limit'])) {
@@ -177,6 +190,12 @@ class NodeInterface extends Structure
 
                     return $query->all();
                 },
+            ],
+            'isGenerated' => [
+                'name' => 'isGenerated',
+                'type' => Type::nonNull(Type::boolean()),
+                'description' => 'Whether the node was generated from its parent’s section rather than stored. Generated nodes have no ID.',
+                'resolve' => fn (Node $source) => $source->isGenerated,
             ],
         ]), self::getName());
     }

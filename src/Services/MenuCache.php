@@ -14,8 +14,8 @@ use JustinHoltWeb\FreeNav\Elements\Node;
  * Each entry depends on FreeNav's own tags (`freenav`, `freenav:menu:{handle}`, cleared when a
  * menu definition changes or from the console) and on the tags Craft clears for nodes: the menu's
  * node tag, cleared when one of its nodes is saved or deleted, and the node type's, cleared when a
- * node moves in a structure. It also depends on each linked element's tag, so disabling a page
- * the menu links to clears it.
+ * node moves in a structure. It also depends on the tags of the elements the render read, so
+ * disabling a page the menu links to, or adding an entry to a section it lists, clears it.
  */
 class MenuCache
 {
@@ -29,16 +29,17 @@ class MenuCache
     }
 
     /**
-     * @param  list<int>  $linkedElementIds  elements the menu links to: Craft clears their `element::{id}` tag when one is saved
+     * @param  list<string>  $tags  Craft's element cache tags for what the render read (`element::{id}` for each
+     *                              linked element, and the tags collected from the queries for generated children)
      */
-    public function set(string $handle, string $siteId, string $key, string $html, int $duration = 3600, array $linkedElementIds = []): void
+    public function set(string $handle, string $siteId, string $key, string $html, int $duration = 3600, array $tags = []): void
     {
         $dependency = new TagDependency([
             self::TAG_PREFIX,
             self::TAG_PREFIX.':menu:'.$handle,
             'element::'.Node::class.'::menu:'.$handle,
             'element::'.Node::class,
-            ...array_map(fn (int $id) => 'element::'.$id, $linkedElementIds),
+            ...array_values(array_unique($tags)),
         ]);
 
         DependencyCache::put($this->buildKey($handle, $siteId, $key), $html, $duration > 0 ? $duration : null, $dependency);

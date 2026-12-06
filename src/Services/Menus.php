@@ -433,7 +433,10 @@ class Menus
             $newNode->craftIcon = $node->craftIcon;
             $newNode->badge = $node->badge;
             $newNode->visibilityRules = $node->visibilityRules;
+            $newNode->generator = $node->generator;
             $newNode->enabled = $node->enabled;
+            // The copy's layout is a copy of this one, so the same field handles apply.
+            $newNode->setFieldValues($node->getSerializedFieldValues());
 
             if (! Elements::saveElement($newNode, false)) {
                 continue;

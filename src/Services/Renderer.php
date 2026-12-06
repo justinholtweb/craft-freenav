@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace JustinHoltWeb\FreeNav\Services;
 
+use CraftCms\Cms\Support\Facades\ElementCaches;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\User\Data\UserGroup;
 use CraftCms\Cms\View\TemplateMode;
@@ -62,7 +63,24 @@ class Renderer
         }
 
         $preset = Preset::tryFrom((string) ($options['preset'] ?? Preset::Default->value)) ?? Preset::Default;
-        ['html' => $html, 'linkedElementIds' => $linkedElementIds, 'changesAt' => $changesAt] = $this->renderMenu($handle, $preset, $options);
+
+        // Collect the cache tags of every element the render reads — linked elements, and the
+        // entries generated children list — so saving any of them clears the cached menu, the way
+        // Craft's `{% cache %}` tag works.
+        $dependency = null;
+        $collectedDuration = null;
+
+        if ($cacheKey !== null) {
+            ElementCaches::startCollectingCacheInfo();
+        }
+
+        try {
+            ['html' => $html, 'linkedElementIds' => $linkedElementIds, 'changesAt' => $changesAt] = $this->renderMenu($handle, $preset, $options);
+        } finally {
+            if ($cacheKey !== null) {
+                [$dependency, $collectedDuration] = ElementCaches::stopCollectingCacheInfo();
+            }
+        }
 
         if ($cacheKey !== null) {
             // Not past the moment a linked entry goes live or expires: nothing is saved then, so
@@ -74,7 +92,16 @@ class Renderer
                 $duration = $duration > 0 ? min($duration, $untilChange) : $untilChange;
             }
 
-            $cache->set($handle, $siteId, $cacheKey, $html, $duration, $linkedElementIds);
+            if (is_int($collectedDuration) && $collectedDuration > 0) {
+                $duration = $duration > 0 ? min($duration, $collectedDuration) : $collectedDuration;
+            }
+
+            $tags = [
+                ...array_map(fn (int $id) => 'element::'.$id, $linkedElementIds),
+                ...array_values(array_filter($dependency->tags ?? [], 'is_string')),
+            ];
+
+            $cache->set($handle, $siteId, $cacheKey, $html, $duration, $tags);
         }
 
         return new HtmlString($html);
@@ -127,12 +154,17 @@ class Renderer
             $query->$key = $value;
         }
 
-        return NodeHelper::buildTree($query->all());
+        // Generated children follow their node unless the criteria pick out part of the menu.
+        $nodes = array_intersect_key($criteria, array_flip(['level', 'limit', 'offset', 'id', 'descendantOf', 'ancestorOf'])) === []
+            ? app(GeneratedNodes::class)->expand($query->all())
+            : $query->all();
+
+        return NodeHelper::buildTree($nodes);
     }
 
     public function getActiveNode(string $handle): ?Node
     {
-        foreach (Node::find()->menuHandle($handle)->status('enabled')->all() as $node) {
+        foreach (app(GeneratedNodes::class)->expand(Node::find()->menuHandle($handle)->status('enabled')->all()) as $node) {
             if ($node->isCurrent()) {
                 return $node;
             }
@@ -156,12 +188,12 @@ class Renderer
             $query->level('<= '.(int) $options['maxLevel']);
         }
 
-        $nodes = $query->all();
+        $nodes = app(GeneratedNodes::class)->expand($query->all(), ($options['maxLevel'] ?? null) ? (int) $options['maxLevel'] : null);
         $linkedElementIds = [];
         $changesAt = null;
 
         foreach ($nodes as $node) {
-            if ($node->linkedElementId) {
+            if ($node->linkedElementId && ! $node->isGenerated) {
                 $linkedElementIds[] = (int) $node->linkedElementId;
             }
 

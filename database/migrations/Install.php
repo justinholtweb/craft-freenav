@@ -81,6 +81,7 @@ class Install extends Migration
                 $table->string('craftIcon', 255)->nullable();
                 $table->string('badge', 100)->nullable();
                 $table->text('visibilityRules')->nullable();
+                $table->text('generator')->nullable();
                 $table->boolean('deletedWithMenu')->nullable();
                 $table->dateTime('dateCreated');
                 $table->dateTime('dateUpdated');

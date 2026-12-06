@@ -5,7 +5,19 @@ declare(strict_types=1);
 namespace JustinHoltWeb\FreeNav\Services;
 
 use CraftCms\Cms\Element\Contracts\ElementInterface;
+use CraftCms\Cms\Element\Queries\Contracts\ElementQueryInterface;
+use CraftCms\Cms\Field\BaseRelationField;
+use CraftCms\Cms\Field\Contracts\ElementContainerFieldInterface;
+use CraftCms\Cms\Field\Contracts\FieldInterface;
+use CraftCms\Cms\FieldLayout\FieldLayout;
+use CraftCms\Cms\FieldLayout\LayoutElements\CustomField;
+use CraftCms\Cms\FieldLayout\LayoutElements\Heading;
+use CraftCms\Cms\FieldLayout\LayoutElements\HorizontalRule;
+use CraftCms\Cms\FieldLayout\LayoutElements\LineBreak;
+use CraftCms\Cms\FieldLayout\LayoutElements\Tip;
+use CraftCms\Cms\FieldLayout\LayoutElements\TitleField;
 use CraftCms\Cms\Support\Facades\Elements;
+use CraftCms\Cms\Support\Facades\Fields;
 use CraftCms\Cms\Support\Json;
 use CraftCms\Cms\User\Contracts\CraftUser;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +43,22 @@ use function CraftCms\Cms\t;
  */
 class MenuTransfer
 {
-    public const string FORMAT_VERSION = '1.3.0';
+    public const string FORMAT_VERSION = '1.4.0';
+
+    /**
+     * Layout elements a file's node layout may use when an import creates its menu. Craft's
+     * Template element renders a template path and generated fields render Twig, so anything not
+     * listed (and every generated field and card view setting) is dropped. FreeNav's own native
+     * fields are allowed by namespace.
+     */
+    private const array LAYOUT_ELEMENTS = [
+        TitleField::class,
+        CustomField::class,
+        Heading::class,
+        Tip::class,
+        HorizontalRule::class,
+        LineBreak::class,
+    ];
 
     /** Deeper than any real menu; stops a hand-edited file recursing without end. */
     private const int MAX_DEPTH = 32;
@@ -69,6 +96,8 @@ class MenuTransfer
                 'propagationMethod' => $menu->propagationMethod,
                 'maxNodes' => $menu->maxNodes,
                 'maxLevels' => $menu->maxLevels,
+                // Imports that create the menu use it, so custom field values have somewhere to go.
+                'fieldLayout' => ['tabs' => $menu->getFieldLayout()->getConfig()['tabs'] ?? []],
             ],
             'nodes' => $this->exportTree($this->nodes->findNodesInMenu((int) $menu->id)->all()),
         ];
@@ -173,6 +202,10 @@ class MenuTransfer
             $menu->maxLevels = $limits->maxLevels;
             $menu->setSiteSettings($this->menus->allSitesSettings());
 
+            if (($layout = $this->layoutFromFile($menuData['fieldLayout'] ?? null, $result)) !== null) {
+                $menu->setFieldLayout($layout);
+            }
+
             if (! $this->menus->saveMenu($menu)) {
                 foreach ($menu->getFirstErrors() as $error) {
                     $result->errors[] = (string) $error;
@@ -272,6 +305,7 @@ class MenuTransfer
             'craftIcon' => $node->craftIcon,
             'badge' => $node->badge,
             'visibilityRules' => $node->getVisibilityRulesArray(),
+            'generator' => $node->getGeneratorConfig(),
             'data' => $node->getDataArray(),
             'enabled' => $node->enabled,
             'level' => $node->level,
@@ -283,14 +317,166 @@ class MenuTransfer
             $data['linkedElementType'] = $element::class;
         }
 
+        $fields = $this->exportFieldValues($node);
+
+        if ($fields !== []) {
+            $data['fields'] = $fields;
+        }
+
         return $data;
+    }
+
+    /**
+     * The node's custom field values by handle. Relation fields (Assets, Entries…) travel as the
+     * related elements' UIDs, like linked elements; fields that hold nested elements (Matrix,
+     * Content Block, Addresses) aren't exported.
+     *
+     * @return array<string, mixed>
+     */
+    private function exportFieldValues(Node $node): array
+    {
+        $values = [];
+
+        foreach ($node->getFieldLayout()?->getCustomFields() ?? [] as $field) {
+            if ($field instanceof ElementContainerFieldInterface || $field->handle === null) {
+                continue;
+            }
+
+            $value = $node->getFieldValue($field->handle);
+
+            if ($field instanceof BaseRelationField) {
+                // A query, or a collection when eager-loaded. Disabled elements count too.
+                $elements = $value instanceof ElementQueryInterface ? (clone $value)->status(null)->all() : (is_iterable($value) ? collect($value)->all() : []);
+                $value = array_values(array_filter(array_map(fn ($element) => $element instanceof ElementInterface ? $element->uid : null, $elements)));
+            } else {
+                $value = $field->serializeValue($value, $node);
+            }
+
+            if ($value !== null && $value !== '' && $value !== []) {
+                $values[$field->handle] = $value;
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Sets a file's custom field values on a node of `$menu`. A field the menu's layout doesn't
+     * have, or a related element that doesn't exist here (or that the importing user can't view),
+     * is left out with a warning.
+     *
+     * @param  array<mixed>  $values
+     */
+    private function applyFieldValues(Node $node, array $values, ImportResult $result): void
+    {
+        $layout = $node->getFieldLayout();
+
+        foreach ($values as $handle => $value) {
+            $field = is_string($handle) ? $layout?->getFieldByHandle($handle) : null;
+
+            if (! $field instanceof FieldInterface || $field instanceof ElementContainerFieldInterface) {
+                $this->warnOnce($result, t('The file has values for a field “{handle}” that this menu’s node layout doesn’t have (or that can’t be imported); they were left out.', ['handle' => (string) $handle], category: 'free-nav'));
+
+                continue;
+            }
+
+            if ($field instanceof BaseRelationField) {
+                $value = $this->relatedIds($field, $value, $node, $result);
+            }
+
+            $node->setFieldValue($handle, $value);
+        }
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function relatedIds(BaseRelationField $field, mixed $uids, Node $node, ImportResult $result): array
+    {
+        $uids = array_values(array_filter(is_array($uids) ? $uids : [$uids], fn ($uid) => is_string($uid) && $uid !== ''));
+
+        if ($uids === []) {
+            return [];
+        }
+
+        // Only the field's own element type, never a class the file names.
+        $elements = collect($field::elementType()::find()->uid($uids)->status(null)->site('*')->unique()->all())
+            ->filter(fn (ElementInterface $element) => ! $this->user || $this->user->can('view', $element))
+            ->keyBy('uid');
+
+        if ($elements->count() < count($uids)) {
+            $result->warnings[] = t('Node “{title}”: {count} of the items in “{field}” don’t exist here or you can’t view them; they were left out.', [
+                'title' => $node->title,
+                'count' => count($uids) - $elements->count(),
+                'field' => $field->name,
+            ], category: 'free-nav');
+        }
+
+        return array_values(array_map(fn (string $uid) => (int) $elements[$uid]->id, array_filter($uids, fn (string $uid) => $elements->has($uid))));
+    }
+
+    private function warnOnce(ImportResult $result, string $warning): void
+    {
+        if (! in_array($warning, $result->warnings, true)) {
+            $result->warnings[] = $warning;
+        }
+    }
+
+    /**
+     * The node layout from a file, for a menu the import creates: its tabs, with only the layout
+     * elements in `LAYOUT_ELEMENTS` or FreeNav's own, and only fields that exist here. Null when
+     * the file has none, so the menu gets the default layout.
+     */
+    private function layoutFromFile(mixed $config, ImportResult $result): ?FieldLayout
+    {
+        if (! is_array($config) || ! is_array($config['tabs'] ?? null) || $config['tabs'] === []) {
+            return null;
+        }
+
+        $tabs = [];
+
+        foreach ($config['tabs'] as $tab) {
+            if (! is_array($tab)) {
+                continue;
+            }
+
+            $elements = [];
+
+            foreach (is_array($tab['elements'] ?? null) ? $tab['elements'] : [] as $element) {
+                $type = is_array($element) && is_string($element['type'] ?? null) ? $element['type'] : null;
+
+                if ($type === null || (! in_array($type, self::LAYOUT_ELEMENTS, true) && ! str_starts_with($type, 'JustinHoltWeb\\FreeNav\\FieldLayoutElements\\'))) {
+                    continue;
+                }
+
+                if ($type === CustomField::class && (! is_string($element['fieldUid'] ?? null) || Fields::getFieldByUid($element['fieldUid']) === null)) {
+                    $this->warnOnce($result, t('The file’s node layout has a field that doesn’t exist here; the menu was created without it.', category: 'free-nav'));
+
+                    continue;
+                }
+
+                $elements[] = $element;
+            }
+
+            $tabs[] = array_intersect_key($tab, array_flip(['name', 'uid', 'userCondition', 'elementCondition'])) + ['elements' => $elements];
+        }
+
+        if ($tabs === []) {
+            return null;
+        }
+
+        $layout = FieldLayout::createFromConfig(['tabs' => $tabs]);
+        $layout->type = Node::class;
+        $layout->resetUids();
+
+        return $layout;
     }
 
     /**
      * Turns the file's nodes into unsaved, validated Node models, collecting every problem.
      *
      * @param  array<mixed>  $items
-     * @return list<array{node: Node, children: array<mixed>}>
+     * @return list<array{node: Node, children: array<mixed>, fields: array<mixed>}>
      */
     private function plan(array $items, ?Menu $menu, ImportResult $result, int $depth = 1, string $path = ''): array
     {
@@ -336,6 +522,7 @@ class MenuTransfer
             $node->customAttributes = Node::safeCustomAttributes($this->array($item['customAttributes'] ?? null));
             $node->data = $this->array($item['data'] ?? null);
             $node->visibilityRules = $this->array($item['visibilityRules'] ?? null);
+            $node->generator = GeneratedNodes::normalizeConfig($item['generator'] ?? null);
             $node->newWindow = (bool) ($item['newWindow'] ?? false);
             $node->icon = $this->string($item['icon'] ?? null);
             $node->craftIcon = $this->string($item['craftIcon'] ?? null);
@@ -370,11 +557,18 @@ class MenuTransfer
                 ], category: 'free-nav');
             }
 
+            // A section that isn't here (yet) shouldn't stop the import: the node keeps its other
+            // settings and lists nothing.
+            if ($node->generator !== null && ($error = GeneratedNodes::configError($node->generator)) !== null) {
+                $result->warnings[] = t('Node {path} (“{title}”) won’t list generated children: {error}', ['path' => $label, 'title' => $node->title, 'error' => $error], category: 'free-nav');
+                $node->generator = null;
+            }
+
             $children = isset($item['children']) && is_array($item['children'])
                 ? $this->plan($item['children'], $menu, $result, $depth + 1, $label)
                 : [];
 
-            $plan[] = ['node' => $node, 'children' => $children];
+            $plan[] = ['node' => $node, 'children' => $children, 'fields' => is_array($item['fields'] ?? null) ? $item['fields'] : []];
         }
 
         return $plan;
@@ -456,6 +650,12 @@ class MenuTransfer
             $node = $entry['node'];
             $node->menuId = $menu->id;
             $node->siteId = $siteId;
+
+            // Custom field values need the menu's layout, which a menu the import creates only
+            // has now.
+            if ($entry['fields'] !== []) {
+                $this->applyFieldValues($node, $entry['fields'], $result);
+            }
 
             if (! Elements::saveElement($node)) {
                 throw new RuntimeException(t('Couldn’t save node “{title}”: {error}', [

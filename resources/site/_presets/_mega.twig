@@ -3,6 +3,34 @@
  # Renders navigation as a mega menu with multi-column dropdown panels.
  # Level 1 = top bar items, Level 2 = column headers, Level 3+ = links within columns.
  #}
+{#
+ # Columns and links can show a description and an image from fields of your own: pass the handles
+ # of a text field and an Assets field in the menu's Node Fields layout as `descriptionField` and
+ # `imageField` (and `imageTransform` for the image). A node without a value falls back to its
+ # linked element's field of the same handle, so generated children can show their entry's.
+ #}
+{% macro media(node, options) %}
+    {%- set image = null -%}
+    {%- if options.imageField ?? null -%}
+        {%- set value = node.getMenuFieldValue(options.imageField) -%}
+        {#- An Assets field gives a query, or a collection when eager-loaded -#}
+        {%- if value.one is defined -%}
+            {%- set image = value.one() -%}
+        {%- elseif value is iterable -%}
+            {%- set image = value|first -%}
+        {%- endif -%}
+    {%- endif -%}
+    {%- if image and image.getUrl is defined and image.getUrl(options.imageTransform ?? null) -%}
+        <img class="freenav-mega-image" src="{{ image.getUrl(options.imageTransform ?? null) }}" alt="{{ image.alt ?? '' }}" loading="lazy"{% if image.getWidth(options.imageTransform ?? null) %} width="{{ image.getWidth(options.imageTransform ?? null) }}" height="{{ image.getHeight(options.imageTransform ?? null) }}"{% endif %}>
+    {%- endif -%}
+{% endmacro %}
+{% macro description(node, options) %}
+    {%- set text = (options.descriptionField ?? null) ? node.getMenuFieldValue(options.descriptionField) : null -%}
+    {%- if text is not empty and (text is not iterable) -%}
+        <span class="freenav-mega-description">{{ text }}</span>
+    {%- endif -%}
+{% endmacro %}
+{% import _self as mega %}
 {% set navId = options.id ?? ('freenav-' ~ menu.handle) %}
 {% set navClass = options.class ?? 'freenav-mega' %}
 {% set activeClass = options.activeClass ?? 'active' %}
@@ -42,13 +70,17 @@
                         <a href="{{ node.getUrl() }}"
                            class="freenav-mega-column-heading{% if node.classes %} {{ node.classes }}{% endif %}"
                            {% if node.newWindow %}target="_blank" rel="noopener noreferrer"{% endif %}{{ node.getCustomAttributesHtml(['class', 'rel', 'target']) }}>
+                            {{ mega.media(node, options) }}
                             {% if node.hasIcon() %}{{ node.getIconHtml() }} {% endif %}
                             {{ node.title }}
+                            {{ mega.description(node, options) }}
                         </a>
                     {% else %}
                         <span class="freenav-mega-column-heading{% if node.classes %} {{ node.classes }}{% endif %}"{{ node.getCustomAttributesHtml(['class']) }}>
+                            {{ mega.media(node, options) }}
                             {% if node.hasIcon() %}{{ node.getIconHtml() }} {% endif %}
                             {{ node.title }}
+                            {{ mega.description(node, options) }}
                         </span>
                     {% endif %}
             {% else %}
@@ -58,15 +90,19 @@
                            class="freenav-mega-link{% if node.classes %} {{ node.classes }}{% endif %}"
                            role="menuitem"
                            {% if node.newWindow %}target="_blank" rel="noopener noreferrer"{% endif %}{{ node.getCustomAttributesHtml(['class', 'rel', 'role', 'target']) }}>
+                            {{ mega.media(node, options) }}
                             {% if node.hasIcon() %}{{ node.getIconHtml() }} {% endif %}
                             {{ node.title }}
                             {% if node.badge %}{{ node.getBadgeHtml() }}{% endif %}
+                            {{ mega.description(node, options) }}
                         </a>
                     {% else %}
                         <span class="freenav-mega-link{% if node.classes %} {{ node.classes }}{% endif %}" role="menuitem"{{ node.getCustomAttributesHtml(['class', 'role']) }}>
+                            {{ mega.media(node, options) }}
                             {% if node.hasIcon() %}{{ node.getIconHtml() }} {% endif %}
                             {{ node.title }}
                             {% if node.badge %}{{ node.getBadgeHtml() }}{% endif %}
+                            {{ mega.description(node, options) }}
                         </span>
                     {% endif %}
                 </li>

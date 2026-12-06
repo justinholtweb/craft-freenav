@@ -2,7 +2,7 @@
 
 ## Tooling
 
-Run in the plugin-testing-craft6 harness container (PHP 8.5), from the plugin's directory:
+Run in the plugin-testing-craft6 harness container (PHP 8.5), from the plugin's directory. `pest` runs both suites:
 
 ```bash
 docker exec -w /var/www/ports/craft-freenav ddev-plugin-testing-craft6-web vendor/bin/pest
@@ -26,6 +26,25 @@ facades and validators):
   rule classes are read from a posted config, unfinished rules are dropped, OR and groups refused.
 - `SectionImporterTest` — the section importer's tree building and its duck-typed link reading.
 - `VisibilityRuleTest` (including handle lists), `NodeHelperTest`, `EnumsTest`, `PropagationTest`, `BreadcrumbsTest`.
+
+## Feature suite (`tests/Feature`)
+
+A real Craft 6 install with FreeNav installed through its own install migration, on in-memory SQLite
+(`CraftCms\Cms\Plugin\Testing\PluginTestCase`), each test in a rolled-back transaction. Content is
+made through Craft's and FreeNav's services (`tests/Support/CreatesContent.php`).
+
+- `SqliteTest` — the install migration, saving, nesting, querying and rendering nodes on SQLite, and a
+  disabled node's children staying out of the tree.
+- `GeneratedNodesTest` — generated children: structure, channel, one entry's descendants, depth, limit,
+  position, disabled entries, presets, `maxLevel`, visibility, `tree()`/`nodes()`, the cache, the
+  editor's values, validation and export.
+- `NodeFieldsTest` — custom field values in export/import (relations by UID, the node layout and its
+  allowlist), duplication, the Level and Has Descendants layout conditions, the mega preset's
+  `descriptionField`.
+- `HttpTest` — generated children in the REST API and GraphQL, and the editor's Generated Children field.
+
+The unit suite's minimal container is set before each unit test (`freenavUnitContainer()`), so both
+suites run in one `pest` call.
 
 ## Live checks
 

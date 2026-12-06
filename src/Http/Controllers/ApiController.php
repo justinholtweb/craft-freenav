@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use JustinHoltWeb\FreeNav\Elements\Node;
 use JustinHoltWeb\FreeNav\FreeNav;
 use JustinHoltWeb\FreeNav\Services\Breadcrumbs;
+use JustinHoltWeb\FreeNav\Services\GeneratedNodes;
 use JustinHoltWeb\FreeNav\Services\Menus;
 
 /**
@@ -103,13 +104,15 @@ class ApiController
      */
     private function serializeNode(Node $node): array
     {
+        // Stored children and the ones the node generates from a section.
         $children = array_filter(
-            Node::find()->descendantOf($node)->descendantDist(1)->siteId($node->siteId)->status('enabled')->all(),
+            app(GeneratedNodes::class)->childrenOf($node),
             fn (Node $child) => $child->isVisible(),
         );
 
         return [
             'id' => $node->id,
+            'generated' => $node->isGenerated,
             'title' => $node->title,
             'url' => $node->getUrl(),
             'nodeType' => $node->nodeType,

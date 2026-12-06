@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use JustinHoltWeb\FreeNav\Elements\Node;
 use JustinHoltWeb\FreeNav\Enums\NodeType;
+use JustinHoltWeb\FreeNav\Services\GeneratedNodes;
 use JustinHoltWeb\FreeNav\Services\Menus;
 use Override;
 
@@ -52,6 +53,8 @@ class NodeQuery extends ElementQuery
 
     public ?bool $visibleOnly = null;
 
+    public ?bool $withGenerated = null;
+
     /** @param array<string, mixed> $config */
     public function __construct(array $config = [])
     {
@@ -71,6 +74,7 @@ class NodeQuery extends ElementQuery
             'freenav_nodes.craftIcon as craftIcon',
             'freenav_nodes.badge as badge',
             'freenav_nodes.visibilityRules as visibilityRules',
+            'freenav_nodes.generator as generator',
             'freenav_nodes.deletedWithMenu as deletedWithMenu',
         ]);
 
@@ -195,14 +199,41 @@ class NodeQuery extends ElementQuery
         return $this;
     }
 
+    /**
+     * Adds the children that nodes generate from a section ({@see GeneratedNodes}) after the
+     * nodes that list them. Only for a query of whole menus: one narrowed by level, ID, structure
+     * position, limit or offset returns its stored nodes alone. `craft.freenav.nodes()` sets it.
+     */
+    public function withGenerated(?bool $value = true): static
+    {
+        $this->withGenerated = $value;
+
+        return $this;
+    }
+
     #[Override]
     public function afterHydrate(Collection $elements): Collection
     {
+        if ($this->withGenerated && ! $this->isNarrowed()) {
+            $elements = collect(app(GeneratedNodes::class)->expand($elements->all()));
+        }
+
         if ($this->visibleOnly) {
             $elements = $elements->filter(fn (Node $node) => $node->isVisible())->values();
         }
 
         return parent::afterHydrate($elements);
+    }
+
+    private function isNarrowed(): bool
+    {
+        return $this->level !== null
+            || $this->id !== null
+            || $this->hasDescendants !== null
+            || $this->ancestorDist !== null
+            || $this->descendantDist !== null
+            || $this->getLimit()
+            || $this->getOffset();
     }
 
     /**

@@ -31,7 +31,8 @@ class FreeNavVariable
      */
     public function nodes(string $handle, array $criteria = []): NodeQuery
     {
-        return app(Nodes::class)->getNodesByMenuHandle($handle, $criteria);
+        // Templates get generated children with the stored nodes; `.withGenerated(false)` leaves them out.
+        return app(Nodes::class)->getNodesByMenuHandle($handle, $criteria)->withGenerated();
     }
 
     /**

@@ -9,6 +9,7 @@ use CraftCms\Cms\Element\Validation\ElementRules;
 use JustinHoltWeb\FreeNav\Elements\Node;
 use JustinHoltWeb\FreeNav\Enums\NodeType;
 use JustinHoltWeb\FreeNav\Models\VisibilityRule;
+use JustinHoltWeb\FreeNav\Services\GeneratedNodes;
 use Override;
 
 use function CraftCms\Cms\t;
@@ -42,6 +43,7 @@ class NodeRules extends ElementRules
             'customAttributes' => ['nullable', $this->customAttributesRule(...)],
             'visibilityRules' => ['nullable', $this->visibilityRulesRule(...)],
             'data' => ['nullable', $this->jsonRule(...)],
+            'generator' => ['nullable', $this->generatorRule(...)],
         ];
     }
 
@@ -92,6 +94,15 @@ class NodeRules extends ElementRules
             } elseif ($key !== '' && is_array($attr) && Node::customAttributeValue($attr['value'] ?? null) === null) {
                 $fail(t('The value of “{key}” must be text.', ['key' => $key], category: 'free-nav'));
             }
+        }
+    }
+
+    private function generatorRule(string $attribute, mixed $value, Closure $fail): void
+    {
+        $error = GeneratedNodes::configError($this->subject->generator);
+
+        if ($error !== null) {
+            $fail($error);
         }
     }
 

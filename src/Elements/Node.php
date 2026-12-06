@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace JustinHoltWeb\FreeNav\Elements;
 
+use Countable;
 use CraftCms\Cms\Cp\Data\ActionItem;
 use CraftCms\Cms\Cp\Icons;
 use CraftCms\Cms\Element\Actions\Delete;
@@ -38,6 +39,7 @@ use JustinHoltWeb\FreeNav\Enums\Propagation;
 use JustinHoltWeb\FreeNav\Events\ResolvingNodeActive;
 use JustinHoltWeb\FreeNav\Models\Menu;
 use JustinHoltWeb\FreeNav\Models\VisibilityRule;
+use JustinHoltWeb\FreeNav\Services\GeneratedNodes;
 use JustinHoltWeb\FreeNav\Services\Menus;
 use JustinHoltWeb\FreeNav\Services\Nodes;
 use Override;
@@ -66,7 +68,7 @@ class Node extends Element
      */
     public const array EDITABLE_ATTRIBUTES = [
         'title', 'customUrl', 'classes', 'urlSuffix', 'customAttributes', 'newWindow', 'icon', 'craftIcon',
-        'badge', 'visibilityRules',
+        'badge', 'visibilityRules', 'generator',
     ];
 
     public ?int $menuId = null;
@@ -86,6 +88,17 @@ class Node extends Element
 
     /** @var array<mixed>|string|null */
     public array|string|null $data = null;
+
+    /**
+     * What the node lists as generated children, if anything: `{source, entry, depth, limit,
+     * position}`, see {@see GeneratedNodes}.
+     *
+     * @var array<mixed>|string|null
+     */
+    public array|string|null $generator = null;
+
+    /** Whether the node was generated from its parent's source rather than stored. */
+    public bool $isGenerated = false;
 
     public bool $newWindow = false;
 
@@ -258,13 +271,14 @@ class Node extends Element
             'url' => ['label' => t('URL', category: 'free-nav')],
             'classes' => ['label' => t('Classes', category: 'free-nav')],
             'newWindow' => ['label' => t('New Window', category: 'free-nav')],
+            'generator' => ['label' => t('Generated Children', category: 'free-nav')],
         ]);
     }
 
     #[Override]
     protected static function defineDefaultTableAttributes(string $source): array
     {
-        return ['status', 'nodeType', 'url'];
+        return ['status', 'nodeType', 'url', 'generator'];
     }
 
     #[Override]
@@ -291,6 +305,7 @@ class Node extends Element
             ]),
             'url' => ($url = $this->getUrl()) !== null ? Html::tag('code', Html::encode($url)) : '',
             'newWindow' => $this->newWindow ? Html::encode(t('Yes', category: 'free-nav')) : '',
+            'generator' => Html::encode(GeneratedNodes::describe($this) ?? ''),
             default => parent::attributeHtml($attribute),
         };
     }
@@ -412,6 +427,15 @@ class Node extends Element
         }
 
         return $next;
+    }
+
+    /**
+     * Sets the linked element without a lookup, for nodes built from an element already loaded.
+     */
+    public function setLinkedElement(?ElementInterface $element): void
+    {
+        $this->linkedElement = $element;
+        $this->linkedElementLoaded = true;
     }
 
     public function isActive(): bool
@@ -631,6 +655,39 @@ class Node extends Element
         return true;
     }
 
+    /**
+     * A custom field's value for templates: the node's own when its menu's Node Fields layout has
+     * the field and it isn't empty, otherwise the linked element's field of the same handle
+     * (generated children have no values of their own). Null when neither has the field.
+     */
+    public function getMenuFieldValue(string $handle): mixed
+    {
+        $value = $this->getFieldLayout()?->getFieldByHandle($handle) !== null ? $this->getFieldValue($handle) : null;
+
+        if (! self::isEmptyFieldValue($value)) {
+            return $value;
+        }
+
+        $element = $this->getLinkedElement();
+
+        if ($element !== null && $element->getFieldLayout()?->getFieldByHandle($handle) !== null) {
+            return $element->getFieldValue($handle);
+        }
+
+        return $value;
+    }
+
+    private static function isEmptyFieldValue(mixed $value): bool
+    {
+        return match (true) {
+            $value === null, $value === '', $value === [] => true,
+            $value instanceof ElementQueryInterface => ! $value->exists(),
+            $value instanceof Countable => count($value) === 0,
+            $value instanceof Stringable => trim((string) $value) === '',
+            default => false,
+        };
+    }
+
     public function hasIcon(): bool
     {
         return $this->getIconHtml() !== null;
@@ -681,6 +738,16 @@ class Node extends Element
     /**
      * @return array<mixed>
      */
+    /**
+     * The node's generator settings, or null when it doesn't list anything.
+     *
+     * @return array{source: string, entry: ?string, depth: ?int, limit: ?int, position: string}|null
+     */
+    public function getGeneratorConfig(): ?array
+    {
+        return GeneratedNodes::normalizeConfig(self::decodeJsonColumn($this->generator));
+    }
+
     public function getDataArray(): array
     {
         return self::decodeJsonColumn($this->data);
@@ -823,6 +890,7 @@ class Node extends Element
             'craftIcon' => $this->craftIcon,
             'badge' => $this->badge,
             'visibilityRules' => self::encodeJsonColumn($this->visibilityRules),
+            'generator' => self::encodeJsonColumn($this->generator),
             'deletedWithMenu' => $this->deletedWithMenu,
             'dateUpdated' => $now,
         ];
@@ -885,6 +953,10 @@ class Node extends Element
 
         if (array_key_exists('visibilityRules', $values)) {
             $values['visibilityRules'] = $this->visibilityRulesFromRequest($values['visibilityRules']);
+        }
+
+        if (array_key_exists('generator', $values) && is_array($values['generator'])) {
+            $values['generator'] = GeneratedNodes::configFromRequest($values['generator']);
         }
 
         if (array_key_exists('craftIcon', $values)) {
