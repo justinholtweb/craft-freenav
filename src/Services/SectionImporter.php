@@ -73,15 +73,40 @@ class SectionImporter
             return [$this->menuData($menuHandle, (string) $section->name, self::tree($items))];
         }
 
+        $tops = self::tree($items);
+
+        // A one-level section (a flat list) would become one empty menu per entry, which is
+        // never what was meant.
+        if ($tops !== [] && array_filter($tops, fn (array $top) => ($top['children'] ?? []) !== []) === []) {
+            throw new InvalidArgumentException(t('None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass --menu=<handle>.', ['section' => $sectionHandle], category: 'free-nav'));
+        }
+
         $menus = [];
 
-        foreach (self::tree($items) as $top) {
-            $handle = Str::camel((string) ($top['slug'] ?? ''));
-
-            $menus[] = $this->menuData($handle !== '' ? $handle : 'menu'.count($menus), (string) $top['title'], $top['children'] ?? []);
+        foreach ($tops as $top) {
+            $menus[] = $this->menuData(
+                self::handleFromText((string) ($top['slug'] ?? ''), (string) $site->language, 'menu'.count($menus)),
+                (string) $top['title'],
+                $top['children'] ?? [],
+            );
         }
 
         return $menus;
+    }
+
+    /**
+     * A menu handle from a slug. Slugs keep letters such as `č` (natječaji), which a handle can't
+     * have, so they're transliterated in the site's language first.
+     */
+    public static function handleFromText(string $text, string $language, string $fallback): string
+    {
+        $handle = (string) preg_replace('/[^a-zA-Z0-9_]/', '', Str::camel(Str::ascii($text, $language)));
+
+        if ($handle === '') {
+            return $fallback;
+        }
+
+        return preg_match('/^[a-zA-Z]/', $handle) ? $handle : 'menu'.ucfirst($handle);
     }
 
     /**
@@ -179,7 +204,9 @@ class SectionImporter
                 ? ['nodeType' => NodeType::Entry->value, 'linkedElementUid' => $entry->uid, 'linkedElementType' => $entry::class]
                 : ['nodeType' => NodeType::Passive->value];
         } else {
-            $link = self::linkFromValue($entry->getFieldValue($linkField));
+            // In a section built as menus, the top-level "menu" entries are often a title-only
+            // entry type: no field means no link, not an error.
+            $link = self::linkFromValue($entry->getFieldLayout()?->getFieldByHandle($linkField) !== null ? $entry->getFieldValue($linkField) : null);
         }
 
         return [

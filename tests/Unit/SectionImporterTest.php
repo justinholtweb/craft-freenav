@@ -65,3 +65,10 @@ it('reads link objects by shape', function () {
     expect(SectionImporter::linkFromValue($link))->toBe(['newWindow' => true, 'nodeType' => 'custom', 'customUrl' => 'mailto:hi@example.com'])
         ->and(SectionImporter::linkFromValue($legacy))->toBe(['nodeType' => 'passive']);
 });
+
+it('makes ASCII menu handles from slugs', function () {
+    expect(SectionImporter::handleFromText('natječaji', 'hr', 'menu0'))->toBe('natjecaji')
+        ->and(SectionImporter::handleFromText('proračun-grada', 'hr', 'menu0'))->toBe('proracunGrada')
+        ->and(SectionImporter::handleFromText('2024-footer', 'en', 'menu0'))->toBe('menu2024Footer')
+        ->and(SectionImporter::handleFromText('—', 'en', 'menu3'))->toBe('menu3');
+});

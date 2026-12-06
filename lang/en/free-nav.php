@@ -219,7 +219,7 @@ return [
     'Add a rule' => 'Add a rule',
     'Add an attribute' => 'Add an attribute',
     'Guests' => 'Guests',
-    'HTML attributes for the link. Allowed names: data-*, aria-*, title, rel, id, lang, role, itemprop and similar plain attributes.' => 'HTML attributes for the link. Allowed names: data-*, aria-*, title, rel, id, lang, role, itemprop and similar plain attributes.',
+    'HTML attributes for the link. Allowed names: `data-*`, `aria-*`, `title`, `rel`, `id`, `lang`, `role`, `itemprop` and similar plain attributes.' => 'HTML attributes for the link. Allowed names: `data-*`, `aria-*`, `title`, `rel`, `id`, `lang`, `role`, `itemprop` and similar plain attributes.',
     'Icon' => 'Icon',
     'Key' => 'Key',
     'Logged In' => 'Logged In',
@@ -233,5 +233,6 @@ return [
     'User Group' => 'User Group',
     'Value' => 'Value',
     '“{handle}” isn’t a Structure section.' => '“{handle}” isn’t a Structure section.',
+    'None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass --menu=<handle>.' => 'None of the top-level entries in “{section}” have children, so each would become an empty menu. To import the section as one menu, pass --menu=<handle>.',
     '“{icon}” isn’t one of Craft’s free icons.' => '“{icon}” isn’t one of Craft’s free icons.',
 ];

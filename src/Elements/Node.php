@@ -13,6 +13,7 @@ use CraftCms\Cms\Element\Contracts\ElementInterface;
 use CraftCms\Cms\Element\Element;
 use CraftCms\Cms\Element\ElementHelper;
 use CraftCms\Cms\Element\Queries\Contracts\ElementQueryInterface;
+use CraftCms\Cms\Entry\Elements\Entry;
 use CraftCms\Cms\FieldLayout\FieldLayout;
 use CraftCms\Cms\Support\CmsAssets;
 use CraftCms\Cms\Support\Env;
@@ -23,6 +24,7 @@ use CraftCms\Cms\Support\Json;
 use CraftCms\Cms\Support\Url;
 use CraftCms\Cms\User\Elements\User;
 use CraftCms\RulesetValidation\Attributes\Ruleset;
+use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\HtmlString;
@@ -369,6 +371,49 @@ class Node extends Element
         return $this->linkedElement = Elements::getElementById($this->linkedElementId, $elementType, $this->siteId);
     }
 
+    /**
+     * Whether a visitor could follow the node's link: true for nodes that don't link to an
+     * element, otherwise whether the element exists on the node's site and is live there (not
+     * disabled, and for entries and products not pending or expired). `getElementById()` ignores
+     * status, so a disabled page would otherwise stay in the menu as a link to a 404.
+     */
+    public function isLinkedElementLive(): bool
+    {
+        if (! $this->getNodeType()->isElement()) {
+            return true;
+        }
+
+        $status = $this->getLinkedElement()?->getStatus();
+
+        return $status === Element::STATUS_ENABLED || $status === Entry::STATUS_LIVE;
+    }
+
+    /**
+     * When the linked element next goes live or expires on its own (a future post or expiry
+     * date), so a cached render doesn't outlive it.
+     */
+    public function getLinkedElementStatusChangeDate(): ?DateTimeInterface
+    {
+        if (! $this->getNodeType()->isElement()) {
+            return null;
+        }
+
+        $element = $this->getLinkedElement();
+        $now = now();
+        $next = null;
+
+        // Entries and Commerce products have these; other element types don't.
+        foreach (['postDate', 'expiryDate'] as $attribute) {
+            $date = $element !== null && property_exists($element, $attribute) ? data_get($element, $attribute) : null;
+
+            if ($date instanceof DateTimeInterface && $date > $now && ($next === null || $date < $next)) {
+                $next = $date;
+            }
+        }
+
+        return $next;
+    }
+
     public function isActive(): bool
     {
         if (app()->runningInConsole()) {
@@ -567,8 +612,16 @@ class Node extends Element
         return $attrs;
     }
 
+    /**
+     * Whether the node should be shown to the current visitor: its linked element (if it has one)
+     * is live, and every visibility rule passes.
+     */
     public function isVisible(): bool
     {
+        if (! $this->isLinkedElementLive()) {
+            return false;
+        }
+
         foreach ($this->getVisibilityRulesArray() as $ruleData) {
             if (is_array($ruleData) && ! VisibilityRule::fromArray($ruleData)->evaluate()) {
                 return false;
@@ -754,6 +807,7 @@ class Node extends Element
     public function afterSave(bool $isNew): void
     {
         $now = now();
+        $this->customAttributes = self::withoutBlankAttributes($this->customAttributes);
         $row = [
             'id' => $this->id,
             'menuId' => $this->menuId,
@@ -851,7 +905,11 @@ class Node extends Element
     }
 
     /**
-     * The custom attributes table's rows as `[{key, value}]`, without rows that have no key.
+     * The custom attributes table's rows as `[{key, value}]`.
+     *
+     * Rows without a key are kept until the node is saved (`withoutBlankAttributes()`): the element
+     * editor re-renders the table from the node on every live refresh while its rows keep their
+     * indexes, so dropping a blank row here lost every row after it.
      *
      * @param  array<mixed>  $rows
      * @return list<array{key: string, value: mixed}>|null
@@ -867,11 +925,27 @@ class Node extends Element
 
             $key = is_scalar($row['key'] ?? null) ? trim((string) $row['key']) : '';
 
-            if ($key !== '') {
-                // A non-text value is passed on as it is, so validation can refuse it.
-                $attributes[] = ['key' => $key, 'value' => $row['value'] ?? ''];
-            }
+            // A non-text value is passed on as it is, so validation can refuse it.
+            $attributes[] = ['key' => $key, 'value' => $row['value'] ?? ''];
         }
+
+        return $attributes === [] ? null : $attributes;
+    }
+
+    /**
+     * Custom attributes without the rows that have no key, as they're stored.
+     *
+     * @param  array<mixed>|string|null  $attributes
+     * @return array<mixed>|string|null
+     */
+    public static function withoutBlankAttributes(array|string|null $attributes): array|string|null
+    {
+        if (! is_array($attributes)) {
+            return $attributes;
+        }
+
+        $attributes = array_values(array_filter($attributes, fn ($attr) => ! is_array($attr)
+            || trim(is_scalar($attr['key'] ?? null) ? (string) $attr['key'] : '') !== ''));
 
         return $attributes === [] ? null : $attributes;
     }

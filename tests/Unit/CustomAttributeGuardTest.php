@@ -154,3 +154,23 @@ it('renders custom attributes for the presets, leaving out what the tag already 
     $node->customAttributes = null;
     expect((string) $node->getCustomAttributesHtml())->toBe('');
 });
+
+it('keeps table rows without a key until the node is saved', function () {
+    // The element editor's live refresh re-renders the table from the node; dropping the blank
+    // row there lost every row after it.
+    $rows = Node::attributesFromTable([
+        ['key' => 'data-track', 'value' => 't'],
+        ['key' => '', 'value' => ''],
+        ['key' => ' title ', 'value' => 'Hello'],
+    ]);
+
+    expect($rows)->toBe([
+        ['key' => 'data-track', 'value' => 't'],
+        ['key' => '', 'value' => ''],
+        ['key' => 'title', 'value' => 'Hello'],
+    ])->and(Node::withoutBlankAttributes($rows))->toBe([
+        ['key' => 'data-track', 'value' => 't'],
+        ['key' => 'title', 'value' => 'Hello'],
+    ])->and(Node::withoutBlankAttributes([['key' => '', 'value' => 'x']]))->toBeNull()
+        ->and(Node::withoutBlankAttributes('[not json'))->toBe('[not json');
+});

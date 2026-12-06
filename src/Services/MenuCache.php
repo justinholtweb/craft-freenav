@@ -14,7 +14,8 @@ use JustinHoltWeb\FreeNav\Elements\Node;
  * Each entry depends on FreeNav's own tags (`freenav`, `freenav:menu:{handle}`, cleared when a
  * menu definition changes or from the console) and on the tags Craft clears for nodes: the menu's
  * node tag, cleared when one of its nodes is saved or deleted, and the node type's, cleared when a
- * node moves in a structure.
+ * node moves in a structure. It also depends on each linked element's tag, so disabling a page
+ * the menu links to clears it.
  */
 class MenuCache
 {
@@ -27,13 +28,17 @@ class MenuCache
         return is_string($value) ? $value : null;
     }
 
-    public function set(string $handle, string $siteId, string $key, string $html, int $duration = 3600): void
+    /**
+     * @param  list<int>  $linkedElementIds  elements the menu links to: Craft clears their `element::{id}` tag when one is saved
+     */
+    public function set(string $handle, string $siteId, string $key, string $html, int $duration = 3600, array $linkedElementIds = []): void
     {
         $dependency = new TagDependency([
             self::TAG_PREFIX,
             self::TAG_PREFIX.':menu:'.$handle,
             'element::'.Node::class.'::menu:'.$handle,
             'element::'.Node::class,
+            ...array_map(fn (int $id) => 'element::'.$id, $linkedElementIds),
         ]);
 
         DependencyCache::put($this->buildKey($handle, $siteId, $key), $html, $duration > 0 ? $duration : null, $dependency);

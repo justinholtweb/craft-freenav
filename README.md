@@ -271,7 +271,8 @@ Each `Node` element provides:
 | `isActive()` | `bool` | Current page or has active descendant |
 | `isCurrent()` | `bool` | Exact URL match with current page |
 | `hasActiveDescendant()` | `bool` | Any child is current |
-| `isVisible()` | `bool` | Passes all visibility rules |
+| `isVisible()` | `bool` | Its linked element (if any) is live, and it passes all visibility rules |
+| `isLinkedElementLive()` | `bool` | Its linked element exists on the node's site and is live (not disabled, pending or expired); always `true` for custom, passive and site nodes |
 | `isElement()` | `bool` | Linked to a Craft element |
 | `isCustom()` | `bool` | Custom URL type |
 | `isPassive()` | `bool` | No-link/label type |
@@ -330,6 +331,8 @@ Disable visibility checks for a render call:
 {{ craft.freenav.render('mainMenu', { visibilityCheck: false }) }}
 ```
 
+A node linked to an entry, category, asset or product that isn't live on the current site (disabled, pending or expired, or missing from the site) is left out of rendered menus and the REST API, with its children, even with `visibilityCheck: false`: it would be a link to a 404. In templates of your own, `node.isVisible()` includes that check.
+
 ---
 
 ## Caching
@@ -340,6 +343,9 @@ The cache is **automatically invalidated** when:
 - A menu is saved or deleted
 - A node is saved, deleted, or moved in the tree
 - A linked element's title changes (its nodes are re-saved)
+- An element the menu links to is saved, for example disabled
+
+A cached menu also never outlives a linked entry's future post or expiry date, so an entry going live or expiring shows up without anything being saved.
 
 ### Configuration
 
@@ -462,6 +468,8 @@ php artisan free-nav:migrate:from-section --section=menus --link-field=itemLink 
 ```
 
 Each entry's link field decides its node: a link to an entry or asset becomes an entry or asset node (an anchor or query string kept from Craft's Link field becomes the URL suffix), any other link — a URL, an email, a link to another kind of element — becomes a custom URL node, and an entry with no link a passive node. Craft's Link field, relation fields such as Entries, and link fields from other plugins are all read. A link set to open in a new window opens in one. Disabled entries become disabled nodes. Without `--link-field`, each entry links to itself, or is passive when it has no URL.
+
+Top-level entries don't need the link field: in a section built as menus, the menu entries are often a title-only entry type. Menu handles come from their slugs, transliterated to ASCII (`natječaji` → `natjecaji`). A section whose top-level entries have no children (a flat list) is refused without `--menu`, rather than becoming one empty menu per entry.
 
 The menus go through the same import as JSON files, so every node is checked first and a menu that fails changes nothing. Creating menus needs `allowAdminChanges`; the section is left as it is.
 

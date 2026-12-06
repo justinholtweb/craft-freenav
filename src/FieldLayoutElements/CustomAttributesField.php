@@ -34,7 +34,7 @@ class CustomAttributesField extends BaseNativeField
     #[Override]
     protected function defaultInstructions(?ElementInterface $element = null, bool $static = false): ?string
     {
-        return t('HTML attributes for the link. Allowed names: data-*, aria-*, title, rel, id, lang, role, itemprop and similar plain attributes.', category: 'free-nav');
+        return t('HTML attributes for the link. Allowed names: `data-*`, `aria-*`, `title`, `rel`, `id`, `lang`, `role`, `itemprop` and similar plain attributes.', category: 'free-nav');
     }
 
     #[Override]

@@ -7,6 +7,7 @@ namespace JustinHoltWeb\FreeNav\Services;
 use CraftCms\Cms\Support\Facades\Sites;
 use CraftCms\Cms\User\Data\UserGroup;
 use CraftCms\Cms\View\TemplateMode;
+use DateTimeInterface;
 use Illuminate\Support\HtmlString;
 use JustinHoltWeb\FreeNav\Elements\Node;
 use JustinHoltWeb\FreeNav\Enums\Preset;
@@ -61,10 +62,19 @@ class Renderer
         }
 
         $preset = Preset::tryFrom((string) ($options['preset'] ?? Preset::Default->value)) ?? Preset::Default;
-        $html = $this->renderMenu($handle, $preset, $options);
+        ['html' => $html, 'linkedElementIds' => $linkedElementIds, 'changesAt' => $changesAt] = $this->renderMenu($handle, $preset, $options);
 
         if ($cacheKey !== null) {
-            $cache->set($handle, $siteId, $cacheKey, $html, (int) $options['cacheDuration']);
+            // Not past the moment a linked entry goes live or expires: nothing is saved then, so
+            // nothing would clear it.
+            $duration = (int) $options['cacheDuration'];
+
+            if ($changesAt !== null) {
+                $untilChange = max(1, $changesAt->getTimestamp() - time());
+                $duration = $duration > 0 ? min($duration, $untilChange) : $untilChange;
+            }
+
+            $cache->set($handle, $siteId, $cacheKey, $html, $duration, $linkedElementIds);
         }
 
         return new HtmlString($html);
@@ -132,9 +142,13 @@ class Renderer
     }
 
     /**
+     * The HTML, the elements the menu links to (saving one, to disable it say, clears the cache),
+     * and when one of them next goes live or expires on its own.
+     *
      * @param  array<string, mixed>  $options
+     * @return array{html: string, linkedElementIds: list<int>, changesAt: ?DateTimeInterface}
      */
-    private function renderMenu(string $handle, Preset $preset, array $options): string
+    private function renderMenu(string $handle, Preset $preset, array $options): array
     {
         $query = Node::find()->menuHandle($handle)->status('enabled');
 
@@ -143,26 +157,44 @@ class Renderer
         }
 
         $nodes = $query->all();
+        $linkedElementIds = [];
+        $changesAt = null;
 
-        if ($options['visibilityCheck']) {
-            $nodes = array_filter($nodes, fn (Node $node) => $node->isVisible());
+        foreach ($nodes as $node) {
+            if ($node->linkedElementId) {
+                $linkedElementIds[] = (int) $node->linkedElementId;
+            }
 
-            // Presets nest by level, so drop the descendants of any node that was filtered out
-            // instead of letting them surface as their own top-level items
-            $nodes = NodeHelper::flattenTree(NodeHelper::buildTree(array_values($nodes)));
+            $date = $node->getLinkedElementStatusChangeDate();
+
+            if ($date !== null && ($changesAt === null || $date < $changesAt)) {
+                $changesAt = $date;
+            }
         }
 
+        $result = ['html' => '', 'linkedElementIds' => array_values(array_unique($linkedElementIds)), 'changesAt' => $changesAt];
+
+        // Without the visibility check rules are skipped, but a node whose linked element isn't
+        // live is still dropped: it would be a link to a 404.
+        $nodes = array_filter($nodes, fn (Node $node) => $options['visibilityCheck'] ? $node->isVisible() : $node->isLinkedElementLive());
+
+        // Presets nest by level, so drop the descendants of any node that was filtered out
+        // instead of letting them surface as their own top-level items
+        $nodes = NodeHelper::flattenTree(NodeHelper::buildTree(array_values($nodes)));
+
         if ($nodes === []) {
-            return '';
+            return $result;
         }
 
         $menu = app(Menus::class)->getMenuByHandle($handle);
         $template = ! empty($options['overrideTemplate']) ? (string) $options['overrideTemplate'] : $preset->templatePath();
 
-        return template($template, [
+        $result['html'] = template($template, [
             'nodes' => $nodes,
             'menu' => $menu,
             'options' => $options,
         ], TemplateMode::Site);
+
+        return $result;
     }
 }
