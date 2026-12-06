@@ -1,5 +1,20 @@
 # Changelog
 
+## 6.0.0-beta.4 - 2026-12-06
+
+### Fixed
+
+- **A node linked to a disabled entry kept linking to it.** Nodes whose linked entry, category, asset or product isn't live on the current site (disabled, pending, expired, or not on the site) are now left out of rendered menus and the REST API, with their children, even with `visibilityCheck: false`. `node.isVisible()` includes the check, and `node.isLinkedElementLive()` is the check on its own. A cached menu now also depends on the elements it links to, so disabling one clears it, and it never outlives a linked entry's future post or expiry date. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **`free-nav:migrate:from-section` threw on a section built as menus.** When the top-level entries are an entry type without the link field, it now treats them as having no link instead of failing with a stack trace. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- Menu handles made from slugs are transliterated to ASCII (`natječaji` → `natjecaji`), so they're valid. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **Custom Attributes rows after an empty one were lost** when the element editor refreshed its fields before saving. Rows without a key are now kept until the node is saved, then dropped. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- The Custom Attributes instructions showed `data-*` and `aria-*` without their asterisks.
+
+### Changed
+
+- `free-nav:migrate:from-section` refuses a section whose top-level entries have no children (a flat list) unless `--menu` is passed, instead of making one empty menu per entry.
+- Checked against Craft 6.0.0-beta.3.
+
 ## 6.0.0-beta.3 - 2026-11-23
 
 ### Added
@@ -69,6 +84,17 @@ FreeNav 6 is a native Craft 6 plugin: it runs on Laravel, with no dependency on 
 - Ships every 5.2.1 fix: the custom attribute allowlist (refused on save, dropped on import, skipped on render, in the REST API and in GraphQL), linked elements the editor must be able to view, and the URL suffix check. On a site whose front end runs a framework that executes other `data-*` attributes, treat menu editors as trusted.
 - The node editor only sets node settings. A crafted save request can't move a node into another menu or change its type or linked element.
 - A custom URL may name one environment variable or alias (`$PRIMARY_SITE_URL/about`, `@web/about`). Craft 6 expands `${VAR}` anywhere in a string, which would have let a URL carry a secret in its query string, so nested variables are refused.
+
+## 5.3.1 - 2026-12-06
+
+### Fixed
+
+- **A node linked to a disabled entry kept linking to it.** Nodes whose linked entry, category, asset or product isn't live on the current site (disabled, pending, expired, or not on the site) are now left out of rendered menus and the REST API, with their children, even with `visibilityCheck: false`. `node.isVisible()` includes the check, and `node.isLinkedElementLive()` is the check on its own. Saving a linked element now clears the cache of the menus that link to it (before, only a title change did), and a cached menu never outlives a linked entry's future post or expiry date. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- Menu handles that `free-nav/migrate/from-section` makes from slugs are transliterated to ASCII (`natječaji` → `natjecaji`), so they're valid. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+
+### Changed
+
+- `free-nav/migrate/from-section` refuses a section whose top-level entries have no children (a flat list) unless `--menu` is passed, instead of making one empty menu per entry.
 
 ## 5.3.0 - 2026-11-23
 
